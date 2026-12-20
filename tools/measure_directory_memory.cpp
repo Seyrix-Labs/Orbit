@@ -4,9 +4,11 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <algorithm>
+#include <malloc.h>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <string_view>
 
 namespace {
 struct Memory { qint64 rss=0, pss=0, anonymous=0, file=0; int threads=0; };
@@ -51,7 +53,9 @@ bool waitFor(DirectoryModel &model, int rows, Memory &peak, int timeoutMs=120000
 void report(const char *phase, int cycle, DirectoryModel &model, Memory &peak) {
     const Memory now=sample();
     trackPeak(peak);
-    std::cout<<phase<<','<<cycle<<','<<model.rowCount()<<','<<now.rss<<','<<now.pss<<','<<now.anonymous<<','<<now.file<<','<<now.threads<<std::endl;
+    const auto allocator=mallinfo2();
+    std::cout<<phase<<','<<cycle<<','<<model.rowCount()<<','<<now.rss<<','<<now.pss<<','<<now.anonymous<<','<<now.file<<','<<now.threads
+             <<','<<allocator.uordblks/1024<<','<<allocator.fordblks/1024<<','<<allocator.hblkhd/1024<<','<<allocator.arena/1024<<','<<allocator.keepcost/1024<<std::endl;
 }
 
 void settle(int seconds, const char *phase, int cycle, DirectoryModel &model, Memory &peak) {
@@ -67,11 +71,12 @@ void settle(int seconds, const char *phase, int cycle, DirectoryModel &model, Me
 
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
-    if(argc<4||argc>5) { std::cerr<<"usage: orbit_memory_benchmark POPULATED EMPTY EXPECTED_ROWS [CYCLES]\n"; return 2; }
+    if(argc<4||argc>6) { std::cerr<<"usage: orbit_memory_benchmark POPULATED EMPTY EXPECTED_ROWS [CYCLES] [--trim]\n"; return 2; }
     const QString populated=QString::fromLocal8Bit(argv[1]);
     const QString empty=QString::fromLocal8Bit(argv[2]);
     const int expected=std::stoi(argv[3]);
-    const int cycles=argc==5?std::stoi(argv[4]):(expected==100000?20:0);
+    const int cycles=argc>=5&&std::string_view(argv[4])!="--trim"?std::stoi(argv[4]):(expected==100000?20:0);
+    const bool trim=(argc==5&&std::string_view(argv[4])=="--trim")||(argc==6&&std::string_view(argv[5])=="--trim");
     DirectoryModel model;
     Memory peak{};
     model.setPath(empty);
@@ -79,7 +84,7 @@ int main(int argc,char **argv) {
     report("baseline_empty",0,model,peak);
     model.setPath(populated);
     if(!waitFor(model,expected,peak)) { std::cerr<<"populated navigation timed out or row count differs from EXPECTED_ROWS\n"; return 1; }
-    std::cout<<"phase,cycle,live_rows,rss_kib,pss_kib,anonymous_kib,file_kib,threads\n";
+    std::cout<<"phase,cycle,live_rows,rss_kib,pss_kib,anonymous_kib,file_kib,threads,glibc_uordblks_kib,glibc_fordblks_kib,glibc_hblkhd_kib,glibc_arena_kib,glibc_keepcost_kib\n";
     report("populated",0,model,peak);
     if(expected==100000) for(const int seconds : {1,5,30}) {
         settle(seconds-(seconds==1?0:seconds==5?1:5),"populated_settle",seconds,model,peak);
@@ -96,6 +101,12 @@ int main(int argc,char **argv) {
         model.setPath(populated);
         if(!waitFor(model,expected,peak)) { std::cerr<<"populated navigation timed out\n"; return 1; }
         report("populated_cycle",cycle,model,peak);
+    }
+    if(cycles>0) {
+        model.setPath(empty);
+        if(!waitFor(model,0,peak)) { std::cerr<<"final empty navigation timed out\n"; return 1; }
+        settle(3,"final_empty",cycles,model,peak);
+        if(trim) { report("before_trim",cycles,model,peak); malloc_trim(0); report("after_trim",cycles,model,peak); }
     }
     std::cout<<"peak,-1,0,"<<peak.rss<<','<<peak.pss<<','<<peak.anonymous<<','<<peak.file<<','<<peak.threads<<std::endl;
 }

@@ -233,3 +233,34 @@ The focused post-change Release test reported 1k enumeration/sort at 50 ms, 10k 
 Release, Debug and ASan/UBSan CTest with leak detection each passed 2/2. Native Wayland smoke passed on private Weston 15.0.1 headless/Pixman with `DISPLAY` unset and `QT_QUICK_BACKEND=software`. Full TSan remains deferred as requested; the unchanged failing configuration was not rerun.
 
 No new functional defect was confirmed. Debug, Release, ASan/UBSan and both private native Wayland smoke configurations passed. The populated memory driver used a minimal Quick window rather than Orbit's complete QML scene, so its absolute totals are not full-application memory figures. Headless checks do not establish physical GPU rendering or display pacing.
+
+## Phase 0.2.4 allocator retention investigation
+
+**Date:** 2026-12-20. **Comparison:** pre-optimization `08c45cd` versus `28b2b50`. Both used the same QCore-only benchmark source, 100,000-entry and empty fixtures, GCC 16.2.1, `-O3 -DNDEBUG`, Qt 6.12.1, glibc 2.44, offscreen QPA, 20 ms sampling, 30-second populated and first-empty settling, and a final 3-second empty settle. Three fresh processes per revision ran serially. The old revision was built in an isolated detached worktree; the active tree was not switched. No allocator or system configuration was changed.
+
+### Controlled results
+
+Mean PSS and glibc `mallinfo2()` values across the three runs, in MiB (1024 KiB):
+
+| State | `08c45cd` PSS | `28b2b50` PSS | Pre `uordblks` / `fordblks` | Current `uordblks` / `fordblks` |
+|---|---:|---:|---:|---:|
+| Initial empty | 3.32 | 3.32 | 0.13 / 0.38 | 0.13 / 0.38 |
+| Populated 100k | 112.15 | 47.22 | 70.34 / 39.56 | 10.09 / 24.05 |
+| First empty, settled 30 s | 112.15 | 37.23 | 16.16 / 93.77 | 0.16 / 34.01 |
+| Empty after cycle 4 | 178.41 | 60.01 | 16.17 / 160.83 | 0.17 / 56.74 |
+| Empty after cycle 10 | 185.36 | 63.85 | 16.18 / 167.89 | 0.17 / 60.58 |
+| Empty after cycle 20 | 189.45 | 65.04 | 16.19 / 172.43 | 0.18 / 61.76 |
+
+Final-empty PSS ranges were 175.96–193.64 MiB before and 63.85–67.41 MiB after. The 100k populated mean fell by 64.93 MiB (about 58%). Final-empty mean fell by 124.41 MiB (about 66%). The current implementation materially reduces live model and transient sort/filter storage, while repeated allocation still leaves allocator pages resident. `fordblks` is free space in glibc arenas; it is not live application data. At final empty, current `uordblks` was only 0.18 MiB while `fordblks` averaged 61.76 MiB. `hblkhd` was zero at those points. RSS anonymous PSS tracked arena retention. After each ready state, the model reported zero rows; reset swaps its entry and visible lists to empty containers. The benchmark waits for enumeration and view-sort completion before sampling, then settles.
+
+This identifies glibc arena retention and page residency as the principal source of post-navigation residual memory. The counters do not distinguish reusable free chunks from internal fragmentation, so fragmentation was not quantified. `malloc_info()`'s per-arena XML breakdown was not needed to establish that the retained bytes are free and trim-reclaimable; no individual live blocks were attributed to Orbit or Qt. No heap profiler was available in this run.
+
+### Separate trim diagnostic
+
+One additional fresh current-revision process completed the same 20-cycle workload. Natural final-empty PSS was 69.86 MiB. Calling `malloc_trim(0)` after the model was empty and settled reduced PSS immediately to 27.41 MiB (RSS 79.98 to 37.53 MiB). `uordblks` remained 0.17 MiB; allocator arena free space changed from 66.57 to 50.60 MiB. This confirms that a large part of resident memory was reclaimable allocator storage. The remaining PSS includes process, Qt and other mappings and is not assigned solely to Orbit. Trimmed values are diagnostic and excluded from every normal comparison. Production does not call `malloc_trim`.
+
+### Full application and validation
+
+The native Wayland startup smoke passed with Weston 15.0.1 headless/Pixman, `DISPLAY` unset, and `QT_QUICK_BACKEND=software`; Release CTest passed 2/2. A temporary build-only full Orbit/QML probe was also launched with native Wayland and the same software scene graph. Its instrumented directory request did not report a ready state within the 90-second diagnostic timeout, including the 10k fixture, so it produced no valid post-navigation full-app comparison. The probe did not alter production source; the UI navigation measurement remains unverified. No production code changed in Phase 0.2.4, so Debug and ASan/UBSan suites were not rerun. TSan remains deferred.
+
+The repeated-cycle growth after optimization is attributable primarily to free arena storage rather than live model entries at the sampled empty checkpoints. The optimization remains actionable and effective; the residual allocator footprint is not a reason to add unconditional trimming or pursue an arbitrary RSS target. Phase 0.3 was not started.
