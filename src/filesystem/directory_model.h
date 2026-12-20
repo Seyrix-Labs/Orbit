@@ -29,6 +29,8 @@ public:
     explicit DirectoryModel(QObject *parent = nullptr);
     ~DirectoryModel() override;
     QString path() const; QString requestedPath() const; QString errorString() const; QString state() const;
+    int historySize() const; int historyIndex() const;
+    static qsizetype liveGenerationCount(); static qsizetype liveGenerationMappedBytes();
     bool showHidden() const; bool directoriesFirst() const; QString sortField() const; bool ascending() const; QString filter() const;
     Q_INVOKABLE void setPath(const QString &path); Q_INVOKABLE void enter(int row);
     Q_INVOKABLE void back(); Q_INVOKABLE void forward(); Q_INVOKABLE void parentDirectory(); Q_INVOKABLE void home(); Q_INVOKABLE void refresh();

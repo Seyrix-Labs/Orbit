@@ -130,6 +130,8 @@ class Probe:
         first = self.wait(lambda e: e["event"] == "batch" and e["requestedPath"] == str(path), 60)
         ready = self.wait(lambda e: e["state"] in {"ready", "error"} and
                           (e["path"] == str(path) or e["requestedPath"] == str(path)), 60)
+        if ready["historySize"] > 256 or not -1 <= ready["historyIndex"] < ready["historySize"]:
+            raise AssertionError(f"history bounds/cursor invalid: {ready}")
         if ready["state"] != "ready":
             raise RuntimeError(f"navigation failed: {ready}")
         if ready["rows"] != count or ready["displayedRows"] != count:
@@ -200,6 +202,7 @@ def main() -> None:
     parser.add_argument("--fixtures", type=Path, required=True)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--idle-seconds", type=int, default=30)
+    parser.add_argument("--roundtrips", type=int, default=100)
     args = parser.parse_args()
     executable = args.executable.resolve()
     fixtures = make_fixtures(args.fixtures.resolve())
@@ -242,7 +245,7 @@ def main() -> None:
                                                         os.sysconf("SC_CLK_TCK") * 100)
                 result["heartbeat_max_delay_ms"] = startup["heartbeatMaxDelayMs"]
                 # Empty through 100k, including three large-directory round trips.
-                sequence = [0, 1, 1000, 10000, 100000, *([0, 100000] * 20), 0,
+                sequence = [0, 1, 1000, 10000, 100000, *([0, 100000] * args.roundtrips), 0,
                             1000, 0, 10000, 1000]
                 result["recovered_100k_round_trips"] = []
                 result["populated_memory_by_size"] = {}
@@ -271,6 +274,17 @@ def main() -> None:
                             result["recovered_memory_by_size"].setdefault(str(previous_count), []).append(snapshot)
                         if previous_count == 100000:
                             result["recovered_100k_round_trips"].append(snapshot)
+                            completed = len(result["recovered_100k_round_trips"])
+                            if completed in {1, 5, 255, 256, 257, args.roundtrips}:
+                                result.setdefault("saturation_checkpoints", {})[str(completed)] = {
+                                    **snapshot,
+                                    "history_size": probe.events[-1]["historySize"],
+                                    "history_cursor": probe.events[-1]["historyIndex"],
+                                    "live_generations": probe.events[-1]["liveGenerationCount"],
+                                    "live_generation_mapped_bytes": probe.events[-1]["liveGenerationMappedBytes"],
+                                }
+                if len(result["recovered_100k_round_trips"]) < args.roundtrips:
+                    raise AssertionError(f"completed only {len(result['recovered_100k_round_trips'])} 100k round trips")
                 # Parent, back and forward history through the populated QML scene.
                 probe.command("PARENT")
                 parent = probe.wait(lambda e: e["state"] == "ready" and e["rows"] == 5)
@@ -286,6 +300,8 @@ def main() -> None:
                     raise AssertionError(f"history navigation produced stale path/content: {parent}, {back}, {forward}")
                 result["transitions"] += 3
                 result["history"] = [parent["path"], back["path"], forward["path"]]
+                result["history_size"] = forward["historySize"]
+                result["history_cursor"] = forward["historyIndex"]
                 # Filtering/sorting must update the displayed model; then clear the filter.
                 probe.command("FILTER n0")
                 filtered = probe.wait(lambda e: e["event"] == "model-reset")
@@ -336,6 +352,9 @@ def main() -> None:
                                          "sampled_peak_rss": probe.peak_rss,
                                          "sampled_peak_pss": probe.peak_pss,
                                          "sampled_peak_anonymous_pss": probe.peak_anon}
+                result["final_model"] = {key: probe.events[-1][key] for key in
+                                          ("historySize", "historyIndex", "liveGenerationCount",
+                                           "liveGenerationMappedBytes")}
                 if result["transitions"] < 20:
                     raise AssertionError(f"only {result['transitions']} transitions")
                 stages = {line.split("stage=", 1)[1].split()[0] for line in probe.traces}

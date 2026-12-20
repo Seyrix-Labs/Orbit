@@ -65,6 +65,10 @@ int main(int argc, char *argv[]) {
                               {QStringLiteral("path"), directoryModel.path()},
                               {QStringLiteral("state"), directoryModel.state()},
                               {QStringLiteral("rows"), directoryModel.rowCount()},
+                              {QStringLiteral("historySize"), directoryModel.historySize()},
+                              {QStringLiteral("historyIndex"), directoryModel.historyIndex()},
+                              {QStringLiteral("liveGenerationCount"), DirectoryModel::liveGenerationCount()},
+                              {QStringLiteral("liveGenerationMappedBytes"), DirectoryModel::liveGenerationMappedBytes()},
                               {QStringLiteral("displayedRows"), root ? root->property("validationDisplayCount").toInt() : -1},
                               {QStringLiteral("delegates"), root ? root->property("validationDelegateCount").toInt() : -1},
                               {QStringLiteral("nameHash"), names.isEmpty() && directoryModel.rowCount() != 0

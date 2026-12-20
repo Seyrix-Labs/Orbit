@@ -241,6 +241,53 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000); QCOMPARE(model.rowCount(),10032);
     }
 
+    void boundedNavigationHistory() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QStringList paths;
+        for(int i=0;i<257;++i){const QString path=root.filePath(QStringLiteral("dir-%1").arg(i,3,10,QLatin1Char('0')));QVERIFY(QDir().mkdir(path));paths.append(path);}
+        DirectoryModel model;
+        for(int i=0;i<1024;++i){const QString &path=paths.at(i%paths.size());model.setPath(path);QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);QCOMPARE(model.path(),path);if(i==253)QCOMPARE(model.historySize(),254);if(i==254)QCOMPARE(model.historySize(),255);if(i==255){QCOMPARE(model.historySize(),256);QCOMPARE(model.historyIndex(),255);}if(i==256){QCOMPARE(model.historySize(),256);QCOMPARE(model.historyIndex(),255);}}
+        QCOMPARE(model.historySize(),256);QCOMPARE(model.historyIndex(),255);QCOMPARE(model.path(),paths.at(1023%257));
+        const QString newest=model.path();model.setPath(newest);QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);QCOMPARE(model.historySize(),256);
+        model.setPath(root.filePath(QStringLiteral("missing")));QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("error"),5000);QCOMPARE(model.historySize(),256);QCOMPARE(model.historyIndex(),255);
+        const QString large=root.filePath(QStringLiteral("large"));QVERIFY(QDir().mkdir(large));
+        for(int i=0;i<10000;++i){QFile file(QDir(large).filePath(QStringLiteral("item-%1").arg(i)));QVERIFY(file.open(QIODevice::WriteOnly));file.close();}
+        model.setPath(large);model.setPath(newest);QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000);
+        QCOMPARE(model.path(),newest);QCOMPARE(model.historySize(),256);QCOMPARE(model.historyIndex(),255);
+        model.refresh();QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);QCOMPARE(model.historySize(),256);QCOMPARE(model.historyIndex(),255);
+
+        for(int i=0;i<255;++i){model.back();QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);}
+        QCOMPARE(model.path(),paths.at(254));
+        QCOMPARE(model.historyIndex(),0);
+        for(int i=0;i<255;++i){model.forward();QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);}
+        QCOMPARE(model.path(),paths.at(1023%257));QCOMPARE(model.historyIndex(),255);
+        for(int i=0;i<200;++i){model.back();QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);}
+        model.setPath(paths.at(10));QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);
+        QCOMPARE(model.historySize(),57);QCOMPARE(model.historyIndex(),56);
+        model.forward();QCOMPARE(model.historyIndex(),56);
+
+        DirectoryModel independent;
+        const QString other=paths.at(100);
+        independent.setPath(other);QTRY_COMPARE_WITH_TIMEOUT(independent.state(),QStringLiteral("ready"),5000);
+        QCOMPARE(independent.historySize(),1);QCOMPARE(model.historySize(),57);
+    }
+
+    void preservesInvalidUtf8NavigationHistory() {
+        QTemporaryDir root;QVERIFY(root.isValid());
+        const QByteArray raw=QFile::encodeName(root.path())+QByteArray("/bad-\xff");
+        QVERIFY(::mkdir(raw.constData(),0700)==0);
+        const QByteArray child=raw+QByteArray("/inside");const int fd=open(child.constData(),O_CREAT|O_WRONLY|O_CLOEXEC,0600);QVERIFY(fd>=0);close(fd);
+        const QString elsewhere=root.filePath(QStringLiteral("elsewhere"));QVERIFY(QDir().mkdir(elsewhere));
+        DirectoryModel model;model.setPath(root.path());QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);
+        int row=-1;for(int i=0;i<model.rowCount();++i)if(model.data(model.index(i),DirectoryModel::NativeNameRole).toByteArray()==QByteArray("bad-\xff"))row=i;
+        QVERIFY(row>=0);model.enter(row);QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);
+        QCOMPARE(model.data(model.index(0),DirectoryModel::NativePathRole).toByteArray(),child);
+        model.setPath(elsewhere);QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);
+        model.back();QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);
+        QCOMPARE(model.data(model.index(0),DirectoryModel::NativePathRole).toByteArray(),child);
+        QVERIFY(::unlink(child.constData())==0);QVERIFY(::rmdir(raw.constData())==0);
+    }
+
     void preservesUnusualNamesAndBrokenLinks() {
         QTemporaryDir root;QVERIFY(root.isValid());
         const QByteArray native=QFile::encodeName(root.path())+"/bad-\xff";

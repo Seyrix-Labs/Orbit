@@ -23,8 +23,13 @@
 #include <vector>
 #include <sys/mman.h>
 
+namespace {
+std::atomic<qsizetype> liveGenerations{0}, liveGenerationBytes{0};
+}
+
 struct DirectoryModel::Generation {
     struct MappedResource final : std::pmr::memory_resource {
+        std::size_t bytes=0;
         void *do_allocate(std::size_t bytes, std::size_t alignment) override {
             const auto page = static_cast<std::size_t>(std::max<long>(1, ::sysconf(_SC_PAGESIZE)));
             bytes = std::max<std::size_t>(bytes, 1);
@@ -32,12 +37,15 @@ struct DirectoryModel::Generation {
             const std::size_t mapped = ((bytes + page - 1) / page) * page;
             void *memory = ::mmap(nullptr, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             if (memory == MAP_FAILED) throw std::bad_alloc();
+            this->bytes += mapped; liveGenerationBytes.fetch_add(static_cast<qsizetype>(mapped),std::memory_order_relaxed);
             return memory;
         }
         void do_deallocate(void *memory, std::size_t bytes, std::size_t) override {
             const auto page = static_cast<std::size_t>(std::max<long>(1, ::sysconf(_SC_PAGESIZE)));
             bytes = std::max<std::size_t>(bytes, 1);
-            ::munmap(memory, ((bytes + page - 1) / page) * page);
+            const std::size_t mapped=((bytes + page - 1) / page) * page;
+            this->bytes -= mapped; liveGenerationBytes.fetch_sub(static_cast<qsizetype>(mapped),std::memory_order_relaxed);
+            ::munmap(memory, mapped);
         }
         bool do_is_equal(const std::pmr::memory_resource &other) const noexcept override { return this == &other; }
     } upstream;
@@ -55,6 +63,8 @@ struct DirectoryModel::Generation {
 
     std::pmr::monotonic_buffer_resource arena{&upstream};
     std::pmr::vector<Entry> entries{&arena};
+    Generation(){liveGenerations.fetch_add(1,std::memory_order_relaxed);}
+    ~Generation(){liveGenerations.fetch_sub(1,std::memory_order_relaxed);}
 };
 
 namespace {
@@ -143,6 +153,9 @@ DirectoryModel::~DirectoryModel() {
 }
 QString DirectoryModel::path() const{return m_path;} QString DirectoryModel::requestedPath() const{return m_requestedPath;}
 QString DirectoryModel::errorString() const{return m_error;} QString DirectoryModel::state() const{return m_state;}
+int DirectoryModel::historySize() const{return static_cast<int>(m_history.size());} int DirectoryModel::historyIndex() const{return m_historyIndex;}
+qsizetype DirectoryModel::liveGenerationCount(){return liveGenerations.load(std::memory_order_relaxed);}
+qsizetype DirectoryModel::liveGenerationMappedBytes(){return liveGenerationBytes.load(std::memory_order_relaxed);}
 bool DirectoryModel::showHidden()const{return m_showHidden;} bool DirectoryModel::directoriesFirst()const{return m_directoriesFirst;}
 QString DirectoryModel::sortField()const{return m_sortField;} bool DirectoryModel::ascending()const{return m_ascending;} QString DirectoryModel::filter()const{return m_filter;}
 void DirectoryModel::setPath(const QString &p){request(p,0);} void DirectoryModel::enter(int row){if(m_entries&&row>=0&&row<m_visible.size()){const auto &e=m_entries->entries.at(static_cast<std::size_t>(m_visible.at(row)));if(e.directory)request(QDir(m_path).absoluteFilePath(entryName(e)),0,nativeChildPath(m_nativePath,QByteArray(e.nativeName.data(),static_cast<qsizetype>(e.nativeName.size()))));}} void DirectoryModel::back(){if(m_historyIndex>0)request(QFile::decodeName(m_nativeHistory.at(m_historyIndex-1)),-1,m_nativeHistory.at(m_historyIndex-1));}
@@ -217,7 +230,7 @@ void DirectoryModel::request(const QString &input,int action,const QByteArray &n
 }
 void DirectoryModel::commitPath(const QString &candidate,const QByteArray &native,int action){
     const bool changed=m_path!=candidate;m_path=candidate;m_nativePath=native;if(changed)emit pathChanged();
-    if(action==0){if(m_historyIndex<0||m_nativeHistory.value(m_historyIndex)!=native){m_history=m_history.mid(0,m_historyIndex+1);m_nativeHistory=m_nativeHistory.mid(0,m_historyIndex+1);m_history.append(candidate);m_nativeHistory.append(native);m_historyIndex=static_cast<int>(m_history.size()-1);}}
+    if(action==0){if(m_historyIndex<0||m_nativeHistory.value(m_historyIndex)!=native){m_history=m_history.mid(0,m_historyIndex+1);m_nativeHistory=m_nativeHistory.mid(0,m_historyIndex+1);m_history.append(candidate);m_nativeHistory.append(native);if(m_history.size()>256){m_history.removeFirst();m_nativeHistory.removeFirst();}m_historyIndex=static_cast<int>(m_history.size()-1);}}
     else if(action==-1)--m_historyIndex;else if(action==1)++m_historyIndex;
 }
 void DirectoryModel::appendBatch(std::shared_ptr<const Generation> entries,qsizetype start,qsizetype end,const QString &candidate,const QByteArray &native,int action,bool first){

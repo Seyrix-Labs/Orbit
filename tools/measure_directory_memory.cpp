@@ -60,7 +60,7 @@ void report(const char *phase, int cycle, DirectoryModel &model, Memory &peak, q
     trackPeak(peak);
     const auto allocator=mallinfo2();
     std::cout<<phase<<','<<cycle<<','<<model.rowCount()<<','<<elapsedMs<<','<<now.rss<<','<<now.pss<<','<<now.anonymous<<','<<now.file<<','<<now.threads
-             <<','<<allocator.uordblks/1024<<','<<allocator.fordblks/1024<<','<<allocator.hblkhd/1024<<','<<allocator.arena/1024<<','<<allocator.keepcost/1024<<std::endl;
+             <<','<<allocator.uordblks/1024<<','<<allocator.fordblks/1024<<','<<allocator.hblkhd/1024<<','<<allocator.arena/1024<<','<<allocator.keepcost/1024<<','<<model.historySize()<<','<<model.historyIndex()<<','<<DirectoryModel::liveGenerationCount()<<','<<DirectoryModel::liveGenerationMappedBytes()<<std::endl;
 }
 
 void settle(int seconds, const char *phase, int cycle, DirectoryModel &model, Memory &peak) {
@@ -84,7 +84,7 @@ int main(int argc,char **argv) {
     const bool trim=(argc==5&&std::string_view(argv[4])=="--trim")||(argc==6&&std::string_view(argv[5])=="--trim");
     DirectoryModel model;
     Memory peak{};
-    std::cout<<"phase,cycle,live_rows,operation_ms,rss_kib,pss_kib,anonymous_kib,file_kib,threads,glibc_uordblks_kib,glibc_fordblks_kib,glibc_hblkhd_kib,glibc_arena_kib,glibc_keepcost_kib\n";
+    std::cout<<"phase,cycle,live_rows,operation_ms,rss_kib,pss_kib,anonymous_kib,file_kib,threads,glibc_uordblks_kib,glibc_fordblks_kib,glibc_hblkhd_kib,glibc_arena_kib,glibc_keepcost_kib,history_size,history_cursor,live_generations,live_generation_mapped_bytes\n";
     qint64 elapsedMs=0;
     model.setPath(empty);
     if(!waitFor(model,0,peak,&elapsedMs)) { std::cerr<<"initial empty navigation timed out\n"; return 1; }

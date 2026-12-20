@@ -428,3 +428,31 @@ The small sustained model-only increase is explained by navigation history. Dire
 The memory remains within 10 MiB of baseline after natural settling, and full-app cycle PSS reaches a plateau. However, direct-navigation history has no capacity limit and continues growing with navigation count. A history cap would discard user-visible back navigation and needs a product policy; no production change was justified within this phase. Therefore the overall acceptance is **not passed**: bounded retained memory has not been demonstrated for an indefinitely long direct-navigation session. No Phase 0.2.7 work was started.
 
 The attempted trace-off comparison was invalid: `ORBIT_VALIDATION_TRACE` is tested for presence, so setting it to an empty string still enables tracing. No instrumentation-overhead conclusion is drawn from that run. Debug, ASan/UBSan, leak checks and separate native smoke tests were not rerun because production code did not change; the three full-app Wayland integration runs themselves passed. Detailed raw CSV/JSONL outputs and temporary drivers remain under ignored `build/phase0263-*` paths.
+
+## Phase 0.2.6.4 bounded navigation history
+
+**Baseline:** `57c2dee` (Phase 0.2.6.3). **Build:** Release, GCC 16.2.1, Qt 6.12.1, glibc 2.44. History is capped at 256 entries per `DirectoryModel`, including the current entry. Successful direct navigation truncates any forward branch, appends the destination, and evicts the oldest paired display/native path when needed. Failed, canceled, duplicate-current and refresh navigation do not change history. Separate model instances retain independent histories. Native history continues to use `QByteArray` paths.
+
+Debug, Release, and leak-enabled ASan/UBSan CTest each passed 2/2. The filesystem suite exercised 255, 256, and attempted 257 entries, 1,024 direct navigations, eviction and oldest/newest traversal, branching, failure and cancellation at capacity, duplicate-current and refresh, invalid UTF-8 path bytes, and independent contexts. The complete existing filesystem suite still passed, including 100k enumeration, monitoring overflow, in-flight changes, and shutdown during active work.
+
+Three fresh model-only Release processes each completed 300 100k-to-empty cycles and a final 30-second natural settle. KiB values below; cycle 128 is the first point at which the history has reached capacity.
+
+| Run | Empty baseline PSS/RSS | Cycle 5 PSS | Cycle 20 PSS | Cycle 128 PSS | Cycle 300 PSS | Final empty PSS/RSS | Final live allocation | Ready latency median |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 3,352 / 13,332 | 5,212 | 5,236 | 5,348 | 5,388 | 5,388 / 15,740 | 251 KiB | 296 ms |
+| 2 | 3,385 / 13,372 | 5,245 | 5,269 | 5,380 | 5,422 | 5,422 / 15,780 | 251 KiB | 290 ms |
+| 3 | 3,363 / 13,340 | 5,222 | 5,246 | 5,358 | 5,398 | 5,398 / 15,748 | 251 KiB | 299 ms |
+
+At cycles 128 and 300 all model-only histories were 256/255. Empty states reported zero live generations and zero generation-mapped bytes; populated states reported one generation and 79,593,472 mapped bytes. Threads were two at empty cycle samples and one after the final settle. From cycle 128 to 300, empty PSS rose 40–42 KiB and live glibc allocation rose 15 KiB by cycle 255, then stayed flat. The final PSS recovery was 2.00–2.03 MiB above each process baseline, within the 10 MiB requirement. Median repeated 100k enumeration-plus-sort latency was 290–299 ms; first populated navigation was 571–602 ms.
+
+Three fresh native Wayland full-app Release processes each completed 301 observed 100k-to-empty returns, then passed content/QML, history, sort/filter, monitoring, cancellation, failed-path recovery, and active-work shutdown checks. Baseline and final values include RSS/PSS in KiB after the final 30-second natural settle.
+
+| Run | Empty baseline RSS/PSS | Cycle 5 PSS | Cycle 255 PSS | Cycle 256 PSS | Cycle 300 PSS | Final empty RSS/PSS | 100k ready mean | Final history / generations |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | 70,048 / 31,769 | 33,470 | 37,063 | 33,571 | 33,899 | 72,468 / 34,128 | 511 ms | 256/255; 0, 0 bytes |
+| 2 | 70,068 / 31,718 | 33,430 | 37,035 | 33,547 | 33,879 | 72,812 / 34,222 | 504 ms | 256/255; 0, 0 bytes |
+| 3 | 70,188 / 31,818 | 33,541 | 37,126 | 33,638 | 33,966 | 72,952 / 34,339 | 504 ms | 256/255; 0, 0 bytes |
+
+At every empty saturation checkpoint the full app reported zero live generations and zero generation-mapped bytes. Threads were six during cycle checkpoints and five at the final empty settle. Live glibc allocation was 8,287–8,290 KiB at cycle 257 and 8,459–8,467 KiB at cycle 300. The brief PSS rise at cycle 255 matched growth in free glibc arena space (about 6.2 MiB free, 14.7 MiB total); it naturally dropped at cycle 256 to 33.5–33.6 MiB as the arena returned to about 10.5 MiB. At cycle 300, PSS remained 33.9–34.0 MiB. Final settled PSS was 2.36–2.52 MiB above baseline, and RSS was 2.42–2.76 MiB above baseline. The 100k ready-time mean was 504–511 ms (median 516–518 ms, versus 567–601 ms in the previous full-app run); first-batch median was 388–390 ms. No material performance regression or obsolete generation retention was detected.
+
+Overall Phase 0.2.6 acceptance is **passed**: history remained bounded, navigation semantics and native path bytes passed, natural recovery stayed within 10 MiB, post-saturation live allocation remained bounded, all requested Debug/Release/sanitizer/Wayland/filesystem checks passed, and no leak report was produced. Raw per-process measurements are retained under ignored `build/phase0264/` files. Phase 0.2.7 was not started.
