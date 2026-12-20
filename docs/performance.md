@@ -264,3 +264,34 @@ One additional fresh current-revision process completed the same 20-cycle worklo
 The native Wayland startup smoke passed with Weston 15.0.1 headless/Pixman, `DISPLAY` unset, and `QT_QUICK_BACKEND=software`; Release CTest passed 2/2. A temporary build-only full Orbit/QML probe was also launched with native Wayland and the same software scene graph. Its instrumented directory request did not report a ready state within the 90-second diagnostic timeout, including the 10k fixture, so it produced no valid post-navigation full-app comparison. The probe did not alter production source; the UI navigation measurement remains unverified. No production code changed in Phase 0.2.4, so Debug and ASan/UBSan suites were not rerun. TSan remains deferred.
 
 The repeated-cycle growth after optimization is attributable primarily to free arena storage rather than live model entries at the sampled empty checkpoints. The optimization remains actionable and effective; the residual allocator footprint is not a reason to add unconditional trimming or pursue an arbitrary RSS target. Phase 0.3 was not started.
+
+## Phase 0.2.5 full-application navigation probe
+
+**Date:** 2026-12-20. **Build:** Release, Qt 6.12.1, native Wayland, Qt Quick software scene graph. **Compositor:** private Weston headless/Pixman, 1024×768, `DISPLAY` unset. Run the reproducible probe with:
+
+```sh
+cmake --build build/release -j2
+python3 tools/measure_full_application.py ./build/release/orbit \
+  --fixtures ./build/phase-0.2.5-fixtures --runs 3
+```
+
+The script creates isolated 0/1/1,000/10,000/100,000-entry fixtures, starts private Weston, and runs the actual Orbit executable with the full `Main.qml` scene. Each fresh process checks 23 navigation transitions, including three large-directory round trips, parent/back/forward, rapid cancellation, missing-path recovery, sorting/filtering, a file created during 10,000-entry enumeration, and shutdown during active 100,000-entry work. It checks model row count, the QML `ListView.count`, and a SHA-256 of sorted model names against independent `scandir` results. The missing path is the negative readiness control: it must reach `error`, not `ready`, and then recover on a valid request. With `ORBIT_VALIDATION_TRACE=1`, diagnostic lines record request, worker scheduling/start, enumeration completion, first inserted batch, cancellation, and model-ready with generation, monotonic timestamp, and native path bytes. PSS/RSS peak sampling is at 50 ms; the 1 ms GUI heartbeat is active only during navigation.
+
+All three runs passed. Across them, initial RSS was 65.50–65.68 MiB and PSS 29.71–31.04 MiB; process-to-initial-model-ready was 286–356 ms. Three-second idle CPU samples were 1%, 1%, and 2% of one core; thread count was 6 each time. Timings below are median with observed range, measured from each request:
+
+| Fixture | First batch | Model ready and QML count |
+|---|---:|---:|
+| 0 | no inserted batch | 3–4 ms |
+| 1 | 0–1 ms | 1–2 ms |
+| 1,000 | 12–13 ms | 26–27 ms |
+| 10,000 | 115–123 ms | 189–204 ms |
+| 100,000, first visit per process | 1,075 ms (1,004–1,128) | 1,458 ms (1,384–1,504) |
+| 100,000, later round trips | 445–470 ms | 567–601 ms |
+
+For the populated 100,000-entry state, RSS was 116.0–116.4 MiB and PSS 78.1–78.6 MiB. The 50 ms sampled peaks were 116.3–116.7 MiB RSS and 78.4–78.9 MiB PSS. After returning to the empty fixture, RSS was 104.1–104.4 MiB and PSS 67.1–67.2 MiB, about 36.2 MiB above the initial PSS mean. No allocator trimming was used. The maximum 1 ms timer-delivery delay during navigation was 42–54 ms. These are private software-rendered Wayland measurements, not physical GPU or frame-pacing results.
+
+### Timeout investigation and limits
+
+The old Phase 0.2.4 runner remains in ignored `build/run_fullapp_memory_phase024*.py` files. It launches an executable in `build/allocator-fullapp-28b2b50`, which is no longer present, and its temporary instrumented application source was not retained. Its log contains no navigation events or signal trace. The old 90-second timeout therefore cannot be reconstructed from the retained evidence or attributed conclusively to model, QML, worker, or readiness detection.
+
+The retained actual-executable probe above reaches ready for every fixture and validates the complete scene; no current integration stall was reproduced. During this phase, the probe's empty-directory case was corrected to use `ready` rather than wait for `rowsInserted`, which is correctly absent for zero entries. Its QML count snapshot was also deferred one event-loop turn after `modelReset`; an immediate snapshot could observe the prior binding value for one turn. These are confirmed probe defects, but neither explains the historical timeout on 10,000 entries. The exact historical timeout cause is still unconfirmed, so the phase acceptance claim remains blocked on recovering the old probe source/log or equivalent evidence.

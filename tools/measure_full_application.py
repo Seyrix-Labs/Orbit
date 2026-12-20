@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Exercise Orbit's complete QML scene and record native Wayland process metrics."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import selectors
+import shutil
+import subprocess
+import tempfile
+import time
+
+
+def memory(pid: int) -> tuple[int, int]:
+    values = {}
+    for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
+        key, _, rest = line.partition(":")
+        if key in {"Rss", "Pss"}:
+            values[key] = int(rest.split()[0])
+    return values["Rss"], values["Pss"]
+
+
+def threads(pid: int) -> int:
+    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        if line.startswith("Threads:"):
+            return int(line.split()[1])
+    raise RuntimeError("process thread count is unavailable")
+
+
+def cpu_ticks(pid: int) -> int:
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+
+def contents_hash(path: Path, filter_text: str = "") -> str:
+    names = sorted(entry.name for entry in os.scandir(path)
+                   if not entry.name.startswith(".") and filter_text.casefold() in entry.name.casefold())
+    return hashlib.sha256("".join(name + "\0" for name in names).encode()).hexdigest()
+
+
+class Probe:
+    def __init__(self, executable: Path, env: dict[str, str]):
+        self.started = time.monotonic()
+        self.process = subprocess.Popen([str(executable), "--validation-probe"], env=env,
+                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.PIPE, bufsize=0)
+        assert self.process.stderr and self.process.stdin
+        self.selector = selectors.DefaultSelector()
+        self.selector.register(self.process.stderr, selectors.EVENT_READ)
+        self.pending = b""
+        self.events: list[dict] = []
+        self.traces: list[str] = []
+        self.cursor = 0
+        self.peak_rss, self.peak_pss = 0, 0
+        self.last_sample = 0.0
+
+    def next_event(self, timeout: float = 30) -> dict:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            if now - self.last_sample >= .05:
+                try:
+                    rss, pss = memory(self.process.pid)
+                    self.peak_rss, self.peak_pss = max(self.peak_rss, rss), max(self.peak_pss, pss)
+                except (FileNotFoundError, ProcessLookupError):
+                    pass
+                self.last_sample = now
+            if b"\n" not in self.pending:
+                ready = self.selector.select(min(.01, max(0, deadline - time.monotonic())))
+                if not ready:
+                    if self.process.poll() is not None:
+                        raise RuntimeError(f"Orbit exited early with {self.process.returncode}")
+                    continue
+                chunk = os.read(self.process.stderr.fileno(), 65536)
+                if not chunk:
+                    raise RuntimeError(f"Orbit closed diagnostics with {self.process.poll()}")
+                self.pending += chunk
+            line, self.pending = self.pending.split(b"\n", 1)
+            if line.startswith(b"ORBIT_TRACE "):
+                self.traces.append(line.decode(errors="replace"))
+                continue
+            if line.startswith(b"ORBIT_PROBE "):
+                event = json.loads(line[len(b"ORBIT_PROBE "):])
+                self.events.append(event)
+                return event
+        raise TimeoutError("timed out waiting for Orbit model/QML diagnostics")
+
+    def wait(self, predicate, timeout: float = 30) -> dict:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            while self.cursor < len(self.events):
+                event = self.events[self.cursor]
+                self.cursor += 1
+                if predicate(event):
+                    return event
+            event = self.next_event(deadline - time.monotonic())
+            if predicate(event):
+                self.cursor = len(self.events)
+                return event
+        raise TimeoutError("Orbit did not reach the requested model/QML state")
+
+    def command(self, command: str) -> dict:
+        self.process.stdin.write((command + "\n").encode())
+        self.process.stdin.flush()
+        return self.wait(lambda event: event["event"] == "request")
+
+    def navigate(self, path: Path, count: int) -> tuple[int, int]:
+        requested = self.command("NAV " + str(path))
+        if count == 0:
+            ready = self.wait(lambda e: e["state"] in {"ready", "error"} and
+                              (e["path"] == str(path) or e["requestedPath"] == str(path)), 60)
+            if ready["state"] != "ready" or ready["rows"] != 0 or ready["displayedRows"] != 0:
+                raise AssertionError(f"empty fixture did not become ready: {ready}")
+            if ready["nameHash"] != contents_hash(path):
+                raise AssertionError(f"empty model differs from filesystem enumeration: {ready}")
+            return requested["ms"], ready["ms"] - requested["ms"]
+        first = self.wait(lambda e: e["event"] == "batch" and e["requestedPath"] == str(path), 60)
+        ready = self.wait(lambda e: e["state"] in {"ready", "error"} and
+                          (e["path"] == str(path) or e["requestedPath"] == str(path)), 60)
+        if ready["state"] != "ready":
+            raise RuntimeError(f"navigation failed: {ready}")
+        if ready["rows"] != count or ready["displayedRows"] != count:
+            raise AssertionError(f"model/ListView count mismatch for {path}: {ready}")
+        if ready["nameHash"] != contents_hash(path):
+            raise AssertionError(f"model contents differ from filesystem enumeration for {path}")
+        return first["ms"] - requested["ms"], ready["ms"] - requested["ms"]
+
+
+def make_fixtures(root: Path) -> dict[int, Path]:
+    root.mkdir(parents=True, exist_ok=True)
+    fixtures = {}
+    for count in (0, 1, 1000, 10000, 100000):
+        folder = root / f"n{count}"
+        folder.mkdir(exist_ok=True)
+        if not any(folder.iterdir()):
+            for index in range(count):
+                (folder / f"item-{index:06d}").touch()
+        actual = sum(1 for _ in os.scandir(folder))
+        if actual != count:
+            raise AssertionError(f"fixture {folder} has {actual}, expected {count}")
+        fixtures[count] = folder
+    return fixtures
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--fixtures", type=Path, required=True)
+    parser.add_argument("--runs", type=int, default=3)
+    args = parser.parse_args()
+    executable = args.executable.resolve()
+    fixtures = make_fixtures(args.fixtures.resolve())
+    runtime = Path(tempfile.mkdtemp(prefix="orbit-phase025-", dir=executable.parent))
+    runtime.chmod(0o700)
+    socket = "orbit-phase025"
+    with (runtime / "weston.log").open("w") as log:
+        weston = subprocess.Popen(["weston", "--backend=headless", "--renderer=pixman",
+                                   f"--socket={socket}", "--idle-time=0", "--width=1024",
+                                   "--height=768", "--no-config"],
+                                  env={**os.environ, "XDG_RUNTIME_DIR": str(runtime)},
+                                  stdout=log, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 10
+        while not (runtime / socket).exists() and time.monotonic() < deadline:
+            time.sleep(.05)
+        if not (runtime / socket).exists():
+            raise RuntimeError("private Weston socket did not appear")
+        env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY"}}
+        env.update(XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=socket,
+                   QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software",
+                   ORBIT_VALIDATION_TRACE="1")
+        for trial in range(1, args.runs + 1):
+            probe = Probe(executable, env)
+            try:
+                startup = probe.wait(lambda e: e["state"] == "ready", 30)
+                result = {"run": trial, "startup_ready_ms": startup["ms"],
+                          "warm_process_to_model_ready_ms": (time.monotonic() - probe.started) * 1000,
+                          "steps": [], "transitions": 0}
+                result["initial_rss_pss_kib"] = memory(probe.process.pid)
+                result["threads"] = threads(probe.process.pid)
+                before = cpu_ticks(probe.process.pid)
+                time.sleep(3)
+                result["idle_cpu_percent_one_core"] = ((cpu_ticks(probe.process.pid) - before) /
+                                                        os.sysconf("SC_CLK_TCK") * 100)
+                result["heartbeat_max_delay_ms"] = startup["heartbeatMaxDelayMs"]
+                # Empty through 100k, including three large-directory round trips.
+                sequence = [0, 1, 1000, 10000, 100000, 0, 100000, 0, 100000, 0,
+                            1000, 0, 10000, 1000]
+                for count in sequence:
+                    first_ms, ready_ms = probe.navigate(fixtures[count], count)
+                    result["steps"].append({"entries": count, "first_batch_ms": first_ms if count else None,
+                                            "ready_ms": ready_ms})
+                    result["transitions"] += 1
+                    if count == 100000:
+                        result["populated_rss_pss_kib"] = memory(probe.process.pid)
+                # Parent, back and forward history through the populated QML scene.
+                probe.command("PARENT")
+                parent = probe.wait(lambda e: e["state"] == "ready" and e["rows"] == 5)
+                probe.command("BACK")
+                back = probe.wait(lambda e: e["state"] == "ready" and e["rows"] == 1000)
+                probe.command("FORWARD")
+                forward = probe.wait(lambda e: e["state"] == "ready" and e["rows"] == 5)
+                if (parent["path"] != str(args.fixtures.resolve()) or
+                    parent["nameHash"] != contents_hash(args.fixtures.resolve()) or
+                    back["path"] != str(fixtures[1000]) or back["nameHash"] != contents_hash(fixtures[1000]) or
+                    forward["path"] != str(args.fixtures.resolve()) or
+                    forward["nameHash"] != contents_hash(args.fixtures.resolve())):
+                    raise AssertionError(f"history navigation produced stale path/content: {parent}, {back}, {forward}")
+                result["transitions"] += 3
+                result["history"] = [parent["path"], back["path"], forward["path"]]
+                # Filtering/sorting must update the displayed model; then clear the filter.
+                probe.command("FILTER n0")
+                filtered = probe.wait(lambda e: e["event"] == "model-reset")
+                if (filtered["rows"] != 1 or filtered["displayedRows"] != 1 or
+                    filtered["nameHash"] != contents_hash(args.fixtures.resolve(), "n0")):
+                    raise AssertionError(f"filter result mismatch: {filtered}")
+                probe.command("FILTER ")
+                cleared = probe.wait(lambda e: e["event"] == "model-reset" and e["rows"] == 5)
+                probe.command("SORT size")
+                sorted_event = probe.wait(lambda e: e["event"] == "model-reset")
+                if (cleared["displayedRows"] != 5 or cleared["nameHash"] != contents_hash(args.fixtures.resolve()) or
+                    sorted_event["nameHash"] != contents_hash(args.fixtures.resolve())):
+                    raise AssertionError(f"sorting changed directory contents: {sorted_event}")
+                result["view"] = {"filtered": filtered["rows"], "cleared": cleared["rows"],
+                                  "sorted": sorted_event["rows"]}
+                probe.command("NAV " + str(fixtures[100000]))
+                probe.command("NAV " + str(fixtures[1]))
+                canceled = probe.wait(lambda e: e["state"] == "ready" and e["path"] == str(fixtures[1]))
+                if canceled["rows"] != 1 or canceled["nameHash"] != contents_hash(fixtures[1]):
+                    raise AssertionError(f"rapid navigation left stale results: {canceled}")
+                result["transitions"] += 2
+                # Failed navigation recovery.
+                missing = fixtures[0] / "does-not-exist"
+                probe.command("NAV " + str(missing))
+                error = probe.wait(lambda e: e["state"] == "error")
+                recovery = probe.navigate(fixtures[1], 1)
+                result["transitions"] += 2
+                result["failure_recovery"] = {"error": error["error"], "recovered": recovery[1]}
+                # A watched filesystem change lands during the 10k enumeration.
+                probe.command("NAV " + str(fixtures[10000]))
+                changed = fixtures[10000] / "monitor-created"
+                changed.touch()
+                observed = probe.wait(lambda e: e["state"] == "ready" and e["rows"] == 10001, 20)
+                if observed["displayedRows"] != 10001 or observed["nameHash"] != contents_hash(fixtures[10000]):
+                    raise AssertionError(f"in-flight create was not displayed: {observed}")
+                changed.unlink()
+                removed = probe.wait(lambda e: e["state"] == "ready" and e["rows"] == 10000, 20)
+                if removed["displayedRows"] != 10000 or removed["nameHash"] != contents_hash(fixtures[10000]):
+                    raise AssertionError(f"in-flight delete was not displayed: {removed}")
+                result["monitoring"] = [observed["rows"], removed["rows"]]
+                result["transitions"] += 1
+                probe.navigate(fixtures[0], 0)
+                result["transitions"] += 1
+                result["heartbeat_max_delay_ms"] = probe.events[-1]["heartbeatMaxDelayMs"]
+                result["memory_kib"] = {"empty_rss": memory(probe.process.pid)[0],
+                                         "empty_pss": memory(probe.process.pid)[1],
+                                         "sampled_peak_rss": probe.peak_rss,
+                                         "sampled_peak_pss": probe.peak_pss}
+                if result["transitions"] < 20:
+                    raise AssertionError(f"only {result['transitions']} transitions")
+                stages = {line.split("stage=", 1)[1].split()[0] for line in probe.traces}
+                required = {"request", "worker-scheduled", "worker-started", "enumeration-complete",
+                            "first-batch-inserted", "model-ready"}
+                if not required.issubset(stages):
+                    raise AssertionError(f"navigation trace missing stages: {required - stages}")
+                result["trace_stages"] = sorted(stages)
+                print(json.dumps(result, sort_keys=True), flush=True)
+            finally:
+                if probe.process.poll() is None:
+                    probe.process.stdin.write(b"QUIT\n")
+                    probe.process.stdin.flush()
+                    probe.process.wait(timeout=10)
+        # Shutdown during an active 100k request.
+        probe = Probe(executable, env)
+        probe.wait(lambda e: e["state"] == "ready", 30)
+        probe.command("NAV " + str(fixtures[100000]))
+        probe.process.stdin.write(b"QUIT\n")
+        probe.process.stdin.flush()
+        probe.process.wait(timeout=10)
+        print("active-work shutdown: pass", flush=True)
+    finally:
+        weston.terminate()
+        try:
+            weston.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            weston.kill()
+            weston.wait()
+        shutil.rmtree(runtime, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

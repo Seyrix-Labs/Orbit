@@ -13,8 +13,20 @@
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <chrono>
+#include <cstdio>
 
 namespace {
+void traceNavigation(const char *stage, quint64 generation, const QByteArray &path, bool cancelled) {
+    if (!qEnvironmentVariableIsSet("ORBIT_VALIDATION_TRACE")) return;
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::fprintf(stderr, "ORBIT_TRACE stage=%s generation=%llu cancelled=%d monotonic_us=%lld native_path_hex=%s\n",
+                 stage, static_cast<unsigned long long>(generation), cancelled ? 1 : 0,
+                 static_cast<long long>(us), path.toHex().constData());
+    std::fflush(stderr);
+}
+
 QString displayName(const QByteArray &bytes) {
     const QString decoded = QString::fromUtf8(bytes.constData(), bytes.size());
     if (!decoded.contains(QChar::ReplacementCharacter)) return decoded;
@@ -109,9 +121,12 @@ void DirectoryModel::request(const QString &input,int action,const QByteArray &n
     if(m_state!=QLatin1String("loading")){m_state=QStringLiteral("loading");emit stateChanged();}
     m_error.clear();emit errorStringChanged();
     const QByteArray targetNative=native.isEmpty()?QFile::encodeName(candidate):native;
+    traceNavigation("request", generation, targetNative, false);
     installWatch(targetNative);
     auto *self=this;
+    traceNavigation("worker-scheduled", generation, targetNative, false);
     m_pool.start(QRunnable::create([self,cancel,candidate,generation,action,targetNative]{
+        traceNavigation("worker-started", generation, targetNative, cancel->load());
         QList<Entry> result; QString error;
         DIR *dir=opendir(targetNative.constData());
         if(!dir) error=QString::fromLocal8Bit(strerror(errno));
@@ -132,7 +147,8 @@ void DirectoryModel::request(const QString &input,int action,const QByteArray &n
             if(errno && error.isEmpty())error=QString::fromLocal8Bit(strerror(errno));
             closedir(dir);
         }
-        if(cancel->load())return;
+        traceNavigation("enumeration-complete", generation, targetNative, cancel->load());
+        if(cancel->load()) { traceNavigation("worker-cancelled", generation, targetNative, true); return; }
         if(error.isEmpty())for(qsizetype start=0;start<result.size();start+=256){
             QList<Entry> batch;const qsizetype end=std::min(start+256,result.size());batch.reserve(end-start);
             for(qsizetype i=start;i<end;++i)batch.append(std::move(result[i]));
@@ -155,6 +171,7 @@ void DirectoryModel::commitPath(const QString &candidate,const QByteArray &nativ
     else if(action==-1)--m_historyIndex;else if(action==1)++m_historyIndex;
 }
 void DirectoryModel::appendBatch(QList<Entry> batch,const QString &candidate,const QByteArray &native,int action,bool first){
+    if(first)traceNavigation("first-batch-inserted", m_generation, native, false);
     if(first){commitPath(candidate,native,action);beginResetModel();QList<Entry>().swap(m_entries);QList<qsizetype>().swap(m_visible);endResetModel();}
     int visibleCount=0;for(const Entry &e:batch)if((m_showHidden||!e.hidden)&&(m_filter.isEmpty()||e.name.contains(m_filter,Qt::CaseInsensitive)))++visibleCount;
     const int firstRow=static_cast<int>(m_visible.size());if(visibleCount)beginInsertRows({},firstRow,firstRow+visibleCount-1);
@@ -174,7 +191,7 @@ void DirectoryModel::rebuildVisible(){
             return ascending?cmp<0:cmp>0;});
         if(cancel->load())return;
         QMetaObject::invokeMethod(self,[self,cancel,generation,items=std::move(items),finishLoading]()mutable{if(cancel->load()||self->m_viewGeneration!=generation)return;
-            self->beginResetModel();self->m_visible=std::move(items);self->endResetModel();if(finishLoading&&self->m_state==QLatin1String("loading")){self->m_state=QStringLiteral("ready");emit self->stateChanged();if(self->m_refreshPending){self->m_refreshPending=false;self->refresh();}}},Qt::QueuedConnection);
+            self->beginResetModel();self->m_visible=std::move(items);self->endResetModel();if(finishLoading&&self->m_state==QLatin1String("loading")){traceNavigation("model-ready", generation, self->m_nativePath, false);self->m_state=QStringLiteral("ready");emit self->stateChanged();if(self->m_refreshPending){self->m_refreshPending=false;self->refresh();}}},Qt::QueuedConnection);
     }));
 }
 int DirectoryModel::rowCount(const QModelIndex &p)const{return p.isValid()?0:static_cast<int>(m_visible.size());}

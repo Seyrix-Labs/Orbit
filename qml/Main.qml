@@ -3,6 +3,8 @@ import QtQuick.Controls
 
 ApplicationWindow {
     id: window
+    property int validationDisplayCount: contents.count
+    property int validationDelegateCount: contents.contentItem.children.length
     visible: true
     width: 960
     height: 640
@@ -48,6 +50,7 @@ ApplicationWindow {
 
         ListView {
             id: contents
+            objectName: "contents"
             width: parent.width
             height: parent.height - 52
             model: directoryModel
