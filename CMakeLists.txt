@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.24)
+project(Orbit VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
+
+qt_standard_project_setup(REQUIRES 6.5)
+qt_policy(SET QTP0004 NEW)
+
+add_library(orbit_filesystem
+    src/filesystem/directory_model.cpp
+    src/filesystem/directory_model.h
+)
+target_link_libraries(orbit_filesystem PUBLIC Qt6::Core)
+target_include_directories(orbit_filesystem PUBLIC src)
+
+add_executable(orbit src/app/main.cpp)
+target_compile_definitions(orbit PRIVATE ORBIT_VERSION="${PROJECT_VERSION}")
+qt_add_qml_module(orbit
+    URI Orbit
+    VERSION 0.1
+    QML_FILES qml/Main.qml
+)
+target_link_libraries(orbit PRIVATE orbit_filesystem Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    foreach(target orbit_filesystem orbit)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    endforeach()
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(orbit_filesystem_tests tests/filesystem/directory_model_test.cpp)
+    target_link_libraries(orbit_filesystem_tests PRIVATE orbit_filesystem Qt6::Test)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(orbit_filesystem_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    endif()
+    add_test(NAME orbit_filesystem_tests COMMAND orbit_filesystem_tests)
+    add_test(NAME orbit_smoke_test COMMAND orbit --smoke-test)
+    set_tests_properties(orbit_smoke_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
