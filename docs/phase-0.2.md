@@ -158,3 +158,26 @@ Functional coverage verifies 255/256/257 attempted entries, 1,024 successful dir
 Three fresh model-only processes ended after 30 seconds at 5.388–5.422 MiB PSS, 2.00–2.03 MiB above their baselines. History was 256/255, with zero live generations and zero generation-mapped bytes on empty returns. Between saturation at cycle 128 and cycle 300, empty PSS increased only 40–42 KiB, and live allocated memory plateaued at 251 KiB. Three fresh full-app processes ended 2.36–2.52 MiB above baseline after 30 seconds; history was 256/255 and no generations or mapped bytes remained. Full-app PSS briefly reached 37.0–37.1 MiB at cycle 255, then naturally returned to 33.5–33.6 MiB at cycle 256 as free glibc arena space was released. Cycle 300 PSS was 33.9–34.0 MiB. Full-app 100k ready means were 504–511 ms, within or faster than the previous measured 567–601 ms range. No leak report, obsolete generation, or sustained post-saturation live-allocation growth was observed.
 
 Phase 0.2.6 acceptance is **fully passed**. The implementation, tests, and benchmark/report updates are committed in this revision. Phase 0.2.7 was not started. Raw per-process data is retained under ignored `build/phase0264/`; detailed results are in [performance.md](performance.md#phase-0264-bounded-navigation-history).
+
+## Phase 0.2.7 ThreadSanitizer validation — BLOCKED
+
+**Baseline:** `278ecda657d541a135bb1a893209e660f9382738` (Phase 0.2.6.4). The baseline worktree was clean. No production source, CMake configuration, or test source changed in this phase. Phase 0.2.6 acceptance remains as recorded above.
+
+### Environment and controls
+
+- Orbit's existing TSan build is Debug, GCC 16.2.1, `-fsanitize=thread -fno-omit-frame-pointer`, linked to shared system Qt 6.12.1 (release build, GCC 16.2.1) and glibc 2.44. The actual `libQt6Core.so.6` is not TSan-instrumented. The active TSan runtime is GCC `libtsan.so.2`.
+- Clang 23.1.5 and its TSan runtime are also installed. Standalone deliberate-race and mutex-protected controls each behaved correctly in three runs under both GCC and Clang: every race run reported a data race and exited 66; every synchronized run exited 0 without a report.
+- Minimal probes against system Qt 6.12.1: QWaitCondition wait/wake and queued QObject callback exited 0; Qt Quick offscreen show/close exited 0; a QThreadPool task followed by `waitForDone()` reported a `QWaitCondition::~QWaitCondition` race and a thread leak. This reproduces the framework synchronization instrumentation gap independently of Orbit.
+- Rebuilt current Orbit TSan targets and reran CTest with `TSAN_OPTIONS=halt_on_error=0`: **0/2 passed**. Filesystem tests report `QWaitCondition::~QWaitCondition` versus worker `QWaitCondition::wait`; the application smoke test reports Qt QML/libc shutdown activity, QWaitCondition teardown, and finished Qt worker threads as leaks. The earlier CTest record also contains a TSan thread-registry `CHECK` failure. No broad suppressions were used.
+
+### Isolated Qt assessment
+
+Qt 6.12.1 source is not present in the repository, the local source cache, or `/usr/src`. The installed Clang 23 toolchain and Qt's existing system dependencies provide a plausible isolated build route: build Qt Base (Core, Gui, Test), Qt Declarative (QML, Quick, Quick Controls 2), and Qt Wayland's native platform plugin with Clang 23 and TSan, install under ignored `build/tsan-qt/`, then configure Orbit against that prefix with the same compiler/runtime. This would not replace system Qt. Qt's documented Linux source build requires the relevant development dependencies and a separate build directory ([Qt Linux build guide](https://doc.qt.io/qt-6/linux-building.html), [Qt Linux requirements](https://doc.qt.io/qt-6.12/linux-requirements.html)).
+
+Estimated effort on this 16-logical-CPU, 31-GiB host: roughly 1–3 hours to fetch, configure, compile and install the required instrumented modules, plus another 30–60 minutes for Orbit controls, regression suites and full-app Wayland validation. Estimated temporary storage is 10–20 GiB. These are planning estimates, not a measured build. The filesystem has 623 GiB free; no package installation is authorized, and no Qt source download or build was started. The full required environment and acceptance matrix therefore cannot be established within this phase's 90-minute budget.
+
+### Race review and outcome
+
+Existing functional tests and the Phase 0.2.6 ownership review cover concurrent enumeration, cancellation, batched filtering/sorting, generation checks, PMR generation ownership, mmap reclamation, obsolete results, monitoring/overflow recovery, history eviction, active-work shutdown, and model destruction. This phase did not obtain a reliable instrumented Qt synchronization layer, so those cases were not reclassified as TSan-clean. Current reports do not demonstrate a race in an Orbit-owned model field or callback, and no Orbit defect was confirmed. No code fix is justified from these reports.
+
+**Acceptance: BLOCKED, not PASS.** The instrumented-Qt positive/negative/Qt probes, full Orbit concurrency matrix, and native Wayland TSan startup/shutdown acceptance remain outstanding. Debug, Release, ASan/UBSan, and non-TSan Wayland suites were not rerun because no production code changed. Phase 0.2.8 was not started.
