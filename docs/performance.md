@@ -80,3 +80,17 @@ env -u DISPLAY XDG_RUNTIME_DIR="$PWD/build/wayland-validation/runtime" WAYLAND_D
 ```
 
 Run each command three times for the recorded comparison. Capture `/proc/PID/smaps` and `smaps_rollup` while the process is idle; the existing performance script reports rollup PSS/RSS but does not retain full mapping detail. No GPU settings, system packages, or files outside the repository were changed.
+
+## Phase 0.2.1 idle recheck
+
+**Date:** 2026-12-20. **Build:** Release, GCC 16.2, Qt 6.12.1. Three fresh processes per configuration were measured against the same private Weston 15.0.1 headless/Pixman output described above. `DISPLAY` was unset for Wayland clients. The procedure used a 0.5-second settle and CPU sample to fit the validation budget; the Phase 0.1.2 baseline used 3 seconds, so small differences should not be treated as controlled regressions. The script now also records idle thread count from `/proc/PID/status`.
+
+| Configuration | PSS runs (MiB) | Mean | Difference from Phase 0.1.2 baseline | Idle threads |
+|---|---:|---:|---:|---:|
+| Qt offscreen | 26.54, 26.55, 26.52 | 26.54 | +0.92 MiB vs 25.62 | 3 each |
+| Native Wayland + Mesa software OpenGL | 126.65, 126.51, 126.66 | 126.61 | -0.49 MiB vs 127.10 | 40 each |
+| Native Wayland + Qt Quick software scene graph | 30.45, 30.40, 30.39 | 30.41 | +0.92 MiB vs 29.49 | 6 each |
+
+The native Wayland smoke test passed on the private Weston/Pixman socket with `DISPLAY` unset. These are idle process measurements only. They do not contain 1,000/10,000/100,000-entry population, peak, or post-return recovery samples; they do not establish a leak or allocator retention pattern. Mesa PSS remains much higher than offscreen/software-scene-graph PSS, consistent with the earlier attribution to the software OpenGL stack. The permanent backend was not changed.
+
+The memory measurement script reports one idle thread count alongside RSS/PSS. Directory-size memory and thread trends remain unmeasured because the existing app has no test-only directory launch control and introducing one would alter application behavior outside the requested validation scope.

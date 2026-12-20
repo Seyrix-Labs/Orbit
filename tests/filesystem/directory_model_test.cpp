@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <QThread>
@@ -132,6 +133,86 @@ private slots:
         QElapsedTimer elapsed;elapsed.start();
         { DirectoryModel model;model.setPath(root.path());QCOMPARE(model.state(),QStringLiteral("loading")); }
         QVERIFY(elapsed.elapsed()<10000);
+    }
+
+    void monitoringDeletionRelocationReplacementAndBursts() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString watched=root.filePath(QStringLiteral("watched"));
+        QVERIFY(QDir().mkdir(watched));
+        DirectoryModel model; model.setPath(watched);
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);
+
+        for(int i=0;i<256;++i){QFile f(QDir(watched).filePath(QStringLiteral("create-%1").arg(i)));QVERIFY(f.open(QIODevice::WriteOnly));f.close();}
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),256,10000);
+        for(int i=0;i<128;++i)QVERIFY(QFile::rename(QDir(watched).filePath(QStringLiteral("create-%1").arg(i)),QDir(watched).filePath(QStringLiteral("renamed-%1").arg(i))));
+        for(int i=128;i<256;++i)QVERIFY(QFile::remove(QDir(watched).filePath(QStringLiteral("create-%1").arg(i))));
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),128,10000);
+        QCOMPARE(model.path(),watched);
+
+        const QString moved=root.filePath(QStringLiteral("moved"));
+        QVERIFY(QDir().rename(watched,moved));
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("error"),10000);
+        QVERIFY(QDir().rename(moved,watched));
+        model.setPath(watched);
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000);
+        QCOMPARE(model.rowCount(),128);
+
+        QVERIFY(QDir(watched).removeRecursively());
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("error"),10000);
+        QVERIFY(QDir().mkdir(watched));
+        QFile replacement(QDir(watched).filePath(QStringLiteral("replacement")));
+        QVERIFY(replacement.open(QIODevice::WriteOnly)); replacement.close();
+        model.setPath(watched);
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000);
+        QCOMPARE(model.rowCount(),1);
+
+        const QString alias=root.filePath(QStringLiteral("alias"));
+        QVERIFY(::symlink(QFile::encodeName(watched).constData(),QFile::encodeName(alias).constData())==0);
+        model.setPath(alias);
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000);
+        QFile throughAlias(QDir(watched).filePath(QStringLiteral("through-alias")));
+        QVERIFY(throughAlias.open(QIODevice::WriteOnly)); throughAlias.close();
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),2,10000);
+
+        // Keep the owner event loop blocked until a burst larger than the common
+        // inotify queue limit is queued, then require reconciliation to converge.
+        for(int i=0;i<20000;++i){QFile f(QDir(watched).filePath(QStringLiteral("overflow-%1").arg(i,5,10,QLatin1Char('0'))));QVERIFY(f.open(QIODevice::WriteOnly));f.close();}
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),20002,30000);
+        QCOMPARE(QDir(watched).entryList(QDir::AllEntries|QDir::NoDotAndDotDot).size(),model.rowCount());
+    }
+
+    void repeatedNavigationAndPendingEvents() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QList<QString> paths;
+        for(int d=0;d<4;++d){
+            const QString path=root.filePath(QStringLiteral("dir-%1").arg(d)); QVERIFY(QDir().mkdir(path)); paths.append(path);
+            const int count=d==0?10:d==1?100:d==2?1000:10000;
+            for(int i=0;i<count;++i){QFile f(QDir(path).filePath(QStringLiteral("item-%1").arg(i,5,10,QLatin1Char('0'))));QVERIFY(f.open(QIODevice::WriteOnly));f.close();}
+        }
+        DirectoryModel model;
+        QList<qint64> delays; QTimer heartbeat; heartbeat.setInterval(1); QElapsedTimer ticks; ticks.start(); qint64 previous=0;
+        connect(&heartbeat,&QTimer::timeout,&model,[&]{const qint64 now=ticks.elapsed();delays.append(std::max<qint64>(0,now-previous-1));previous=now;}); heartbeat.start();
+        for(int transition=0;transition<100;++transition){
+            const QString &path=paths.at(transition%paths.size()); model.setPath(path);
+            if(transition==99)for(int i=0;i<32;++i){QFile f(QDir(path).filePath(QStringLiteral("item-pending-%1").arg(i)));QVERIFY(f.open(QIODevice::WriteOnly));f.close();}
+            QTRY_COMPARE_WITH_TIMEOUT(model.path(),path,10000);
+            QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000);
+            const int expected=transition%4==0?10:transition%4==1?100:transition%4==2?1000:transition==99?10032:10000;
+            QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),expected,10000);
+            model.setSortField(transition%2?QStringLiteral("size"):QStringLiteral("name"));
+            model.setFilter(transition%3?QStringLiteral("item-"):QString());
+            QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),expected,10000);
+        }
+        QVERIFY(!delays.isEmpty());
+        QCOMPARE(model.path(),paths.at(3));
+        QCOMPARE(model.rowCount(),10032);
+        std::sort(delays.begin(),delays.end());
+        qInfo()<<"1 ms GUI event-loop heartbeat delay ms median/p95/p99/max:"
+               <<delays.at(delays.size()/2)<<delays.at(delays.size()*95/100)<<delays.at(delays.size()*99/100)<<delays.constLast();
+        model.back(); QTRY_COMPARE_WITH_TIMEOUT(model.path(),paths.at(2),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000); QCOMPARE(model.rowCount(),1000);
+        model.forward(); QTRY_COMPARE_WITH_TIMEOUT(model.path(),paths.at(3),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000); QCOMPARE(model.rowCount(),10032);
     }
 
     void preservesUnusualNamesAndBrokenLinks() {

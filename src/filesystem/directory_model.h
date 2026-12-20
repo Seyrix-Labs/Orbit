@@ -43,12 +43,12 @@ signals:
 private:
     struct Entry { QByteArray nativeName, nativePath; QString name; QString path; bool directory=false, file=false, symlink=false, broken=false;
         bool readable=false, writable=false, executable=false, hidden=false, special=false; qint64 size=0; QDateTime modified; QString icon; };
-    void request(const QString &, int historyAction, const QByteArray &nativePath = {}); void rebuildVisible(); void installWatch();
+    void request(const QString &, int historyAction, const QByteArray &nativePath = {}); void rebuildVisible(); void installWatch(const QByteArray &);
     void commitPath(const QString &, const QByteArray &, int historyAction);
     void appendBatch(QList<Entry>, const QString &, const QByteArray &, int historyAction, bool first);
     QString m_path, m_requestedPath, m_error, m_state=QStringLiteral("loading"), m_sortField=QStringLiteral("name"), m_filter;
     QByteArray m_nativePath;
-    bool m_showHidden=false, m_directoriesFirst=true, m_ascending=true;
+    bool m_showHidden=false, m_directoriesFirst=true, m_ascending=true, m_refreshPending=false;
     QList<Entry> m_entries, m_visible; QStringList m_history; QList<QByteArray> m_nativeHistory; int m_historyIndex=-1;
     QThreadPool m_pool; std::shared_ptr<std::atomic_bool> m_cancel; quint64 m_generation=0;
     std::shared_ptr<std::atomic_bool> m_viewCancel; quint64 m_viewGeneration=0;

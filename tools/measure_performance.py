@@ -37,6 +37,13 @@ def memory(pid: int) -> tuple[int, int]:
     return values["Rss"], values["Pss"]
 
 
+def thread_count(pid: int) -> int:
+    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        if line.startswith("Threads:"):
+            return int(line.split()[1])
+    raise RuntimeError(f"thread count unavailable for process {pid}")
+
+
 def cpu_ticks(pid: int) -> int:
     fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     return int(fields[11]) + int(fields[12])
@@ -58,6 +65,7 @@ def main() -> None:
         if len(starts) == 1:
             time.sleep(arguments.settle_seconds)
             rss, pss = memory(process.pid)
+            threads = thread_count(process.pid)
             before = cpu_ticks(process.pid)
             time.sleep(arguments.sample_seconds)
             after = cpu_ticks(process.pid)
@@ -70,6 +78,7 @@ def main() -> None:
     print(f"Startup first (ms): {starts[0]:.1f}")
     print("Startup warm (ms): " + ", ".join(f"{value:.1f}" for value in starts[1:]))
     print(f"Idle RSS/PSS (MiB): {rss / 1024:.2f}/{pss / 1024:.2f}")
+    print(f"Idle threads: {threads}")
     print(f"Idle CPU (% of one core): {idle_cpu:.3f}")
     print(f"Executable size (bytes): {Path(executable).stat().st_size}")
     print("Runtime dependencies:")
