@@ -23,16 +23,26 @@ ApplicationWindow {
             color: palette.base
             border.color: palette.mid
 
-            TextField {
-                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 12 }
-                text: directoryModel.path
-                selectByMouse: true
-                onAccepted: directoryModel.path = text
-                background: Rectangle {
-                    color: palette.window
-                    radius: 8
-                    border.color: palette.mid
+            Row {
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 8 }
+                spacing: 4
+                Button { text: "←"; onClicked: directoryModel.back() }
+                Button { text: "→"; onClicked: directoryModel.forward() }
+                Button { text: "↑"; onClicked: directoryModel.parentDirectory() }
+                Button { text: "⌂"; onClicked: directoryModel.home() }
+                TextField {
+                    width: parent.width - 210
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: directoryModel.state === "loading" ? directoryModel.requestedPath : directoryModel.path
+                    selectByMouse: true
+                    onAccepted: directoryModel.setPath(text)
+                    background: Rectangle {
+                        color: palette.window
+                        radius: 8
+                        border.color: palette.mid
+                    }
                 }
+                Button { text: "↻"; onClicked: directoryModel.refresh() }
             }
         }
 
@@ -50,7 +60,7 @@ ApplicationWindow {
                 width: contents.width
                 height: 36
                 text: (isDirectory ? "▰  " : "▱  ") + name + (isReadable ? "" : "  ·  unreadable")
-                onClicked: if (isDirectory) directoryModel.path += "/" + name
+                onClicked: if (isDirectory) directoryModel.enter(index)
             }
 
             Label {

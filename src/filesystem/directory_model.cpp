@@ -1,60 +1,179 @@
 #include "filesystem/directory_model.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QMetaObject>
+#include <QPointer>
+#include <QSocketNotifier>
+#include <QStandardPaths>
+#include <algorithm>
+#include <cerrno>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/inotify.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
-DirectoryModel::DirectoryModel(QObject *parent) : QAbstractListModel(parent) {
-    setPath(QDir::homePath());
-}
-
-QString DirectoryModel::path() const { return m_path; }
-QString DirectoryModel::errorString() const { return m_errorString; }
-
-void DirectoryModel::setPath(const QString &path) {
-    const QFileInfo info(path);
-    const QString cleanedPath = QDir::cleanPath(info.absoluteFilePath());
-    QList<Entry> entries;
-    QString error;
-    if (!info.exists()) {
-        error = QStringLiteral("Location does not exist");
-    } else if (!info.isDir()) {
-        error = QStringLiteral("Location is not a directory");
-    } else if (!info.isReadable() || !info.isExecutable()) {
-        error = QStringLiteral("Location is not accessible");
-    } else {
-        const QDir directory(cleanedPath);
-        const QFileInfoList files = directory.entryInfoList(
-            QDir::AllEntries | QDir::NoDotAndDotDot,
-            QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
-        for (const QFileInfo &file : files)
-            entries.append({file.fileName(), file.isDir(), file.isReadable()});
+namespace {
+QString displayName(const QByteArray &bytes) {
+    const QString decoded = QString::fromUtf8(bytes.constData(), bytes.size());
+    if (!decoded.contains(QChar::ReplacementCharacter)) return decoded;
+    QString result;
+    for (char raw : bytes) {
+        const auto c=static_cast<unsigned char>(raw);
+        if (c >= 0x20 && c < 0x7f && c != '\\') result += QChar(c);
+        else result += QStringLiteral("\\x%1").arg(c, 2, 16, QLatin1Char('0'));
     }
-
-    const bool changedPath = m_path != cleanedPath;
-    const bool changedError = m_errorString != error;
-    beginResetModel();
-    m_path = cleanedPath;
-    m_errorString = error;
-    m_entries = std::move(entries);
-    endResetModel();
-    if (changedPath) emit pathChanged();
-    if (changedError) emit errorStringChanged();
+    return result;
 }
-
-int DirectoryModel::rowCount(const QModelIndex &parent) const {
-    return parent.isValid() ? 0 : static_cast<int>(m_entries.size());
-}
-
-QVariant DirectoryModel::data(const QModelIndex &index, int role) const {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_entries.size()) return {};
-    const Entry &entry = m_entries.at(index.row());
-    switch (role) {
-    case NameRole: return entry.name;
-    case IsDirectoryRole: return entry.directory;
-    case IsReadableRole: return entry.readable;
-    default: return {};
+QString iconFor(const QString &path, const QString &name, bool dir, bool symlink, bool broken) {
+    if (broken) return QStringLiteral("symlink-broken");
+    const QString base = QFileInfo(path).fileName().toLower();
+    if (path == QDir::homePath()) return QStringLiteral("location-home");
+    if (path == QLatin1String("/")) return QStringLiteral("location-root");
+    static const QHash<QString,QString> folderIcons{{"downloads","folder-downloads"},{"documents","folder-documents"},
+        {"pictures","folder-pictures"},{"photos","folder-pictures"},{"music","folder-music"},{"videos","folder-videos"}};
+    static const QHash<QString,QString> exactIcons{{"readme","file-readme"},{"license","file-license"},{"makefile","file-code"}};
+    static const QHash<QString,QString> extensionIcons{{"png","file-image"},{"jpg","file-image"},{"jpeg","file-image"},{"svg","file-image"},
+        {"txt","file-text"},{"md","file-text"},{"pdf","file-pdf"},{"mp3","file-audio"},{"flac","file-audio"},
+        {"mp4","file-video"},{"mkv","file-video"},{"zip","file-archive"},{"gz","file-archive"},{"tar","file-archive"}};
+    if (dir) {
+        if (folderIcons.contains(base)) return folderIcons.value(base);
+        return symlink ? QStringLiteral("folder-symlink") : QStringLiteral("folder");
     }
+    const QString lower=name.toLower();
+    if (exactIcons.contains(lower)) return exactIcons.value(lower);
+    const QString ext=QFileInfo(name).suffix().toLower();
+    if (extensionIcons.contains(ext)) return extensionIcons.value(ext);
+    return symlink ? QStringLiteral("file-symlink") : QStringLiteral("file");
+}
 }
 
-QHash<int, QByteArray> DirectoryModel::roleNames() const {
-    return {{NameRole, "name"}, {IsDirectoryRole, "isDirectory"}, {IsReadableRole, "isReadable"}};
+DirectoryModel::DirectoryModel(QObject *parent) : QAbstractListModel(parent), m_watchTimer(new QTimer(this)) {
+    m_pool.setMaxThreadCount(2); m_pool.setExpiryTimeout(1000); m_watchTimer->setSingleShot(true);
+    connect(m_watchTimer, &QTimer::timeout, this, &DirectoryModel::refresh);
+    m_inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (m_inotify >= 0) {
+        auto *notifier = new QSocketNotifier(m_inotify, QSocketNotifier::Read, this);
+        connect(notifier, &QSocketNotifier::activated, this, [this] {
+            char buffer[8192]; bool reconcile=false;
+            ssize_t bytesRead=0;
+            while ((bytesRead=read(m_inotify, buffer, sizeof(buffer))) > 0) {
+                for (char *p=buffer; p < buffer + bytesRead;) {
+                    auto *ev=reinterpret_cast<inotify_event *>(p);
+                    if (ev->mask & IN_Q_OVERFLOW) reconcile=true;
+                    else if (ev->wd==m_watch) {
+                        reconcile=true;
+                        if (ev->mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF)) {m_watch=-1;m_watchPath.clear();}
+                    }
+                    p += sizeof(inotify_event) + ev->len;
+                }
+            }
+            if(reconcile)m_watchTimer->start(80);
+        });
+    }
+    request(QDir::homePath(), 0);
 }
+DirectoryModel::~DirectoryModel() {
+    if (m_cancel) m_cancel->store(true);
+    if (m_viewCancel) m_viewCancel->store(true);
+    m_pool.waitForDone();
+    if (m_watch >= 0 && m_inotify >= 0) inotify_rm_watch(m_inotify,m_watch);
+    if (m_inotify >= 0) close(m_inotify);
+}
+QString DirectoryModel::path() const{return m_path;} QString DirectoryModel::requestedPath() const{return m_requestedPath;}
+QString DirectoryModel::errorString() const{return m_error;} QString DirectoryModel::state() const{return m_state;}
+bool DirectoryModel::showHidden()const{return m_showHidden;} bool DirectoryModel::directoriesFirst()const{return m_directoriesFirst;}
+QString DirectoryModel::sortField()const{return m_sortField;} bool DirectoryModel::ascending()const{return m_ascending;} QString DirectoryModel::filter()const{return m_filter;}
+void DirectoryModel::setPath(const QString &p){request(p,0);} void DirectoryModel::enter(int row){if(row>=0&&row<m_visible.size()&&m_visible.at(row).directory)request(m_visible.at(row).path,0,m_visible.at(row).nativePath);} void DirectoryModel::back(){if(m_historyIndex>0)request(QFile::decodeName(m_nativeHistory.at(m_historyIndex-1)),-1,m_nativeHistory.at(m_historyIndex-1));}
+void DirectoryModel::forward(){if(m_historyIndex+1<m_history.size())request(QFile::decodeName(m_nativeHistory.at(m_historyIndex+1)),1,m_nativeHistory.at(m_historyIndex+1));}
+void DirectoryModel::parentDirectory(){if(m_nativePath.isEmpty())return;QByteArray p=m_nativePath;while(p.size()>1&&p.endsWith('/'))p.chop(1);const qsizetype slash=p.lastIndexOf('/');if(slash<0)return;p=slash==0?QByteArray("/"):p.left(slash);if(p!=m_nativePath)request(QFile::decodeName(p),0,p);}
+void DirectoryModel::home(){request(QDir::homePath(),0);} void DirectoryModel::refresh(){if(!m_nativePath.isEmpty())request(m_path,2,m_nativePath);}
+QStringList DirectoryModel::breadcrumbs()const{QStringList parts;const QString clean=QDir::cleanPath(m_path);if(clean.startsWith('/'))parts<<QStringLiteral("/");for(const auto &part:clean.split('/',Qt::SkipEmptyParts))parts<<part;return parts;}
+void DirectoryModel::setShowHidden(bool v){if(m_showHidden==v)return;m_showHidden=v;emit showHiddenChanged();rebuildVisible();}
+void DirectoryModel::setDirectoriesFirst(bool v){if(m_directoriesFirst==v)return;m_directoriesFirst=v;emit sortChanged();rebuildVisible();}
+void DirectoryModel::setSortField(const QString &v){if(v!=QLatin1String("name")&&v!=QLatin1String("size")&&v!=QLatin1String("modified")&&v!=QLatin1String("type"))return;if(m_sortField==v)return;m_sortField=v;emit sortChanged();rebuildVisible();}
+void DirectoryModel::setAscending(bool v){if(m_ascending==v)return;m_ascending=v;emit sortChanged();rebuildVisible();}
+void DirectoryModel::setFilter(const QString &v){if(m_filter==v)return;m_filter=v;emit filterChanged();rebuildVisible();}
+void DirectoryModel::request(const QString &input,int action,const QByteArray &native){
+    const QString base=m_path.isEmpty()?QDir::currentPath():m_path;
+    const QString candidate=native.isEmpty()?QDir::cleanPath(QDir(base).absoluteFilePath(input)):QDir::cleanPath(displayName(native));
+    if(m_cancel)m_cancel->store(true);
+    if(m_viewCancel)m_viewCancel->store(true);
+    ++m_viewGeneration;
+    m_cancel=std::make_shared<std::atomic_bool>(false); const auto cancel=m_cancel; const quint64 generation=++m_generation;
+    const bool requestChanged=m_requestedPath!=candidate;m_requestedPath=candidate;if(requestChanged)emit requestedPathChanged();
+    if(m_state!=QLatin1String("loading")){m_state=QStringLiteral("loading");emit stateChanged();}
+    m_error.clear();emit errorStringChanged();
+    const QByteArray targetNative=native.isEmpty()?QFile::encodeName(candidate):native;
+    QPointer<DirectoryModel> self(this);
+    m_pool.start(QRunnable::create([self,cancel,candidate,generation,action,targetNative]{
+        QList<Entry> result; QString error;
+        DIR *dir=opendir(targetNative.constData());
+        if(!dir) error=QString::fromLocal8Bit(strerror(errno));
+        else {
+            errno=0;
+            while(!cancel->load()) {
+                dirent *item=readdir(dir); if(!item)break;
+                const QByteArray name(item->d_name); if(name=="."||name=="..")continue;
+                struct stat ls{}; const int dfd=dirfd(dir); if(fstatat(dfd,name.constData(),&ls,AT_SYMLINK_NOFOLLOW)!=0)continue;
+                struct stat st=ls; const bool link=S_ISLNK(ls.st_mode); bool broken=false;
+                if(link&&fstatat(dfd,name.constData(),&st,0)!=0){broken=true;st=ls;}
+                Entry e; e.nativeName=name;e.nativePath=targetNative+(targetNative.endsWith('/')?"":"/")+name;e.name=displayName(name);e.path=QDir(candidate).absoluteFilePath(e.name);
+                e.symlink=link;e.broken=broken;e.directory=S_ISDIR(st.st_mode);e.file=S_ISREG(st.st_mode);e.special=!e.directory&&!e.file&&!link;
+                e.readable=(st.st_mode&S_IRUSR)||(st.st_mode&S_IRGRP)||(st.st_mode&S_IROTH);e.writable=(st.st_mode&S_IWUSR)||(st.st_mode&S_IWGRP)||(st.st_mode&S_IWOTH);e.executable=(st.st_mode&S_IXUSR)||(st.st_mode&S_IXGRP)||(st.st_mode&S_IXOTH);
+                e.hidden=name.startsWith('.');e.size=static_cast<qint64>(st.st_size);e.modified=QDateTime::fromSecsSinceEpoch(st.st_mtime);
+                e.icon=iconFor(e.path,e.name,e.directory,link,broken);result.append(std::move(e)); errno=0;
+            }
+            if(errno && error.isEmpty())error=QString::fromLocal8Bit(strerror(errno));
+            closedir(dir);
+        }
+        if(cancel->load()||!self)return;
+        if(error.isEmpty())for(qsizetype start=0;start<result.size();start+=256){
+            QList<Entry> batch;const qsizetype end=std::min(start+256,result.size());batch.reserve(end-start);
+            for(qsizetype i=start;i<end;++i)batch.append(std::move(result[i]));
+            const bool first=start==0;
+            QMetaObject::invokeMethod(self,[self,cancel,candidate,generation,action,targetNative,batch=std::move(batch),first]()mutable{
+                if(self&&!cancel->load()&&self->m_generation==generation)self->appendBatch(std::move(batch),candidate,targetNative,action,first);
+            },Qt::QueuedConnection);
+        }
+        QMetaObject::invokeMethod(self,[self,cancel,candidate,generation,action,targetNative,empty=result.isEmpty(),error=std::move(error)]()mutable{
+            if(!self||cancel->load()||self->m_generation!=generation)return;
+            if(!error.isEmpty()) {self->m_error=error;self->m_state=QStringLiteral("error");emit self->errorStringChanged();emit self->stateChanged();if(self->m_requestedPath!=self->m_path){self->m_requestedPath=self->m_path;emit self->requestedPathChanged();}return;}
+            if(empty){self->commitPath(candidate,targetNative,action);self->m_entries.clear();self->beginResetModel();self->m_visible.clear();self->endResetModel();}
+            self->m_error.clear();emit self->errorStringChanged();self->rebuildVisible();self->installWatch();
+        },Qt::QueuedConnection);
+    }));
+}
+void DirectoryModel::commitPath(const QString &candidate,const QByteArray &native,int action){
+    const bool changed=m_path!=candidate;m_path=candidate;m_nativePath=native;if(changed)emit pathChanged();
+    if(action==0){if(m_historyIndex<0||m_nativeHistory.value(m_historyIndex)!=native){m_history=m_history.mid(0,m_historyIndex+1);m_nativeHistory=m_nativeHistory.mid(0,m_historyIndex+1);m_history.append(candidate);m_nativeHistory.append(native);m_historyIndex=static_cast<int>(m_history.size()-1);}}
+    else if(action==-1)--m_historyIndex;else if(action==1)++m_historyIndex;
+}
+void DirectoryModel::appendBatch(QList<Entry> batch,const QString &candidate,const QByteArray &native,int action,bool first){
+    if(first){commitPath(candidate,native,action);m_entries.clear();beginResetModel();m_visible.clear();endResetModel();}
+    int visibleCount=0;for(const Entry &e:batch)if((m_showHidden||!e.hidden)&&(m_filter.isEmpty()||e.name.contains(m_filter,Qt::CaseInsensitive)))++visibleCount;
+    const int firstRow=static_cast<int>(m_visible.size());if(visibleCount)beginInsertRows({},firstRow,firstRow+visibleCount-1);
+    for(Entry &e:batch){m_entries.append(e);if((m_showHidden||!e.hidden)&&(m_filter.isEmpty()||e.name.contains(m_filter,Qt::CaseInsensitive)))m_visible.append(std::move(e));}
+    if(visibleCount)endInsertRows();
+}
+void DirectoryModel::installWatch(){if(m_inotify<0||(m_watchPath==m_nativePath&&m_watch>=0))return;if(m_watch>=0)inotify_rm_watch(m_inotify,m_watch);m_watch=inotify_add_watch(m_inotify,m_nativePath.constData(),IN_CREATE|IN_DELETE|IN_MOVED_FROM|IN_MOVED_TO|IN_ATTRIB|IN_CLOSE_WRITE|IN_DELETE_SELF|IN_MOVE_SELF|IN_ONLYDIR);m_watchPath=m_watch>=0?m_nativePath:QByteArray();}
+void DirectoryModel::rebuildVisible(){
+    if(m_viewCancel)m_viewCancel->store(true);
+    m_viewCancel=std::make_shared<std::atomic_bool>(false);const auto cancel=m_viewCancel;const quint64 generation=++m_viewGeneration;
+    const auto entries=m_entries;const bool hidden=m_showHidden,dirsFirst=m_directoriesFirst,ascending=m_ascending;const QString filter=m_filter,field=m_sortField;const bool finishLoading=m_state==QLatin1String("loading");QPointer<DirectoryModel> self(this);
+    m_pool.start(QRunnable::create([self,cancel,generation,entries,hidden,dirsFirst,ascending,filter,field,finishLoading]{
+        QList<Entry> items;items.reserve(entries.size());for(const Entry&e:entries){if(cancel->load())return;if((hidden||!e.hidden)&&(filter.isEmpty()||e.name.contains(filter,Qt::CaseInsensitive)))items.append(e);}
+        std::sort(items.begin(),items.end(),[&](const Entry&a,const Entry&b){if(dirsFirst&&a.directory!=b.directory)return a.directory;
+            int cmp=0;if(field==QLatin1String("size"))cmp=a.size<b.size?-1:a.size>b.size?1:0;else if(field==QLatin1String("modified"))cmp=a.modified<b.modified?-1:a.modified>b.modified?1:0;else if(field==QLatin1String("type"))cmp=QString::compare(QFileInfo(a.name).suffix(),QFileInfo(b.name).suffix(),Qt::CaseInsensitive);else cmp=QString::compare(a.name,b.name,Qt::CaseInsensitive);
+            if(cmp==0)cmp=a.nativeName.compare(b.nativeName);
+            return ascending?cmp<0:cmp>0;});
+        if(cancel->load()||!self)return;
+        QMetaObject::invokeMethod(self,[self,cancel,generation,items=std::move(items),finishLoading]()mutable{if(!self||cancel->load()||self->m_viewGeneration!=generation)return;
+            self->beginResetModel();self->m_visible=std::move(items);self->endResetModel();if(finishLoading&&self->m_state==QLatin1String("loading")){self->m_state=QStringLiteral("ready");emit self->stateChanged();}},Qt::QueuedConnection);
+    }));
+}
+int DirectoryModel::rowCount(const QModelIndex &p)const{return p.isValid()?0:static_cast<int>(m_visible.size());}
+QVariant DirectoryModel::data(const QModelIndex&i,int role)const{if(!i.isValid()||i.row()<0||i.row()>=m_visible.size())return{};const Entry&e=m_visible.at(i.row());switch(role){case NameRole:return e.name;case PathRole:return e.path;case NativeNameRole:return e.nativeName;case NativePathRole:return e.nativePath;case IsDirectoryRole:return e.directory;case IsFileRole:return e.file;case IsSymlinkRole:return e.symlink;case IsBrokenSymlinkRole:return e.broken;case IsReadableRole:return e.readable;case IsWritableRole:return e.writable;case IsExecutableRole:return e.executable;case SizeRole:return e.size;case ModifiedRole:return e.modified;case IsHiddenRole:return e.hidden;case IsSpecialRole:return e.special;case IconKeyRole:return e.icon;default:return{};}}
+QHash<int,QByteArray> DirectoryModel::roleNames()const{return{{NameRole,"name"},{PathRole,"path"},{NativeNameRole,"nativeName"},{NativePathRole,"nativePath"},{IsDirectoryRole,"isDirectory"},{IsFileRole,"isFile"},{IsSymlinkRole,"isSymlink"},{IsBrokenSymlinkRole,"isBrokenSymlink"},{IsReadableRole,"isReadable"},{IsWritableRole,"isWritable"},{IsExecutableRole,"isExecutable"},{SizeRole,"size"},{ModifiedRole,"modified"},{IsHiddenRole,"isHidden"},{IsSpecialRole,"isSpecial"},{IconKeyRole,"iconKey"}};}
