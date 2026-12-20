@@ -43,3 +43,40 @@ The first launch was not measured with a cleared OS cache. This remains an offsc
 | `ldd` resolved shared libraries | 78, including transitive dependencies | — |
 
 Orbit's native smoke test exited successfully after creating and destroying its Wayland surface. A normal event-loop run was configured by the compositor and committed rendered SHM buffers. The performance script ends each measured process with SIGTERM. These headless measurements validate native Wayland protocol and software rendering only; they do not establish physical GPU acceleration, a physical display refresh rate, or 144 Hz frame pacing. The Weston virtual output advertises 60 Hz, which is not a physical display measurement.
+
+## Phase 0.1.2 memory investigation
+
+**Date:** 2026-12-20. **Build:** Release, GCC 16.2, Qt 6.12.1, x86_64 Linux. **Compositor:** private Weston 15.0.1 headless/Pixman socket, 1024×768. The compositor used `XDG_RUNTIME_DIR` inside the repository's ignored `build/wayland-validation/runtime`; `DISPLAY` was unset for every Wayland client. All windows requested 960×640. Each process reached `ORBIT_READY`, settled for 3 seconds, then had `smaps_rollup`, `smaps`, and task count sampled. Three fresh processes were measured per configuration. No cache flushing was done.
+
+| Configuration | PSS mean (range), MiB | RSS mean, MiB | Threads | PSS anonymous / file / shmem, MiB |
+|---|---:|---:|---:|---:|
+| Orbit, Qt offscreen | 25.62 (25.58–25.64) | 56.43 | 2 | 13.46 / 12.15 / 0 |
+| Orbit, Wayland + OpenGL + forced Mesa swrast | 127.10 (126.86–127.25) | 189.83 | 39 | 80.33 / 44.29 / 2.48 |
+| Orbit, Wayland + Qt Quick software scene graph (`QT_QUICK_BACKEND=software`) | 29.49 (29.47–29.51) | 64.30 | 5 | 13.86 / 12.99 / 2.64 |
+| Minimal `QQuickWindow`, Wayland + OpenGL + forced Mesa swrast | 112.88 (112.82–113.00) | 167.36 | 38 | 70.82 / 39.58 / 2.48 |
+| Orbit, Wayland + default Mesa selection | 127.34 (126.99–127.80) | 189.99 | 39 | 80.52 / 44.34 / 2.48 |
+
+PSS components are rounded independently. Wayland shared-memory buffers account for about 2.5–2.6 MiB PSS in the two Wayland modes; they do not explain the roughly 100 MiB OpenGL increase. In forced-swrast Orbit, private dirty memory was 80.33 MiB and private clean was 26.50 MiB. Shared clean was 78.04 MiB and shared dirty was 4.96 MiB. The minimal reference had about 70.82 MiB anonymous PSS and 25.80 MiB private clean memory.
+
+The OpenGL/swrast `smaps` attribution repeatedly included about 28.5 MiB PSS mapped from `libLLVM.so.23.1`, about 4.1 MiB from Mesa Gallium, and about 2.5 MiB from a `mesa-shared` memfd. The largest remaining group was anonymous mappings (about 53 MiB PSS in Orbit); the heap was about 20 MiB. The OpenGL process also had 39 threads versus 2 offscreen and 5 with Qt Quick's software scene graph. These are confirmed mappings and residency, not proof that every mapped library page is exclusively allocated to Orbit. PSS apportions shared resident pages. The anonymous total is not fully explained by these snapshots and may include driver allocations and thread stacks.
+
+**Finding:** the increase primarily comes from the Qt Quick OpenGL/Mesa software-rendering path, not Orbit's filesystem model. The minimal Quick window still used 112.88 MiB PSS. Orbit added about 14.2 MiB in this comparison, but that difference includes Orbit's QML, Controls, directory model, and UI scene, so it cannot be assigned to the model alone. Qt Quick's software scene graph reduced native Wayland Orbit to 29.49 MiB, within the provisional 40 MiB target, without changing the permanent rendering backend. This identifies the graphics stack as the principal source of excess memory; it does not by itself justify a product backend change.
+
+The default Mesa run did not reduce memory and retained the LLVM/Gallium software-rendering mapping pattern. Although DRM render nodes existed and were accessible, this private Weston headless/Pixman setup did not establish a hardware-accelerated client renderer. Hardware acceleration and a physical-display memory profile remain unverified.
+
+To repeat the process measurements, launch the private Weston command recorded in `build/wayland-validation/weston-phase-0.1.2.log`, point `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY=orbit-validation` at that private socket, unset `DISPLAY`, and run each command three times with the same 3-second settle period:
+
+```sh
+python3 tools/measure_performance.py ./build/release/orbit --platform offscreen --settle-seconds 3
+env -u DISPLAY XDG_RUNTIME_DIR="$PWD/build/wayland-validation/runtime" WAYLAND_DISPLAY=orbit-validation LIBGL_ALWAYS_SOFTWARE=1 python3 tools/measure_performance.py ./build/release/orbit --platform wayland --settle-seconds 3
+env -u DISPLAY XDG_RUNTIME_DIR="$PWD/build/wayland-validation/runtime" WAYLAND_DISPLAY=orbit-validation QT_QUICK_BACKEND=software python3 tools/measure_performance.py ./build/release/orbit --platform wayland --settle-seconds 3
+```
+
+Build and measure the minimal reference with the same settled process procedure:
+
+```sh
+c++ -std=c++23 -fPIC -O2 tools/qt_quick_reference.cpp -o build/wayland-validation/qt_quick_reference $(pkg-config --cflags --libs Qt6Quick)
+env -u DISPLAY XDG_RUNTIME_DIR="$PWD/build/wayland-validation/runtime" WAYLAND_DISPLAY=orbit-validation LIBGL_ALWAYS_SOFTWARE=1 python3 tools/measure_performance.py ./build/wayland-validation/qt_quick_reference --platform wayland --settle-seconds 3
+```
+
+Run each command three times for the recorded comparison. Capture `/proc/PID/smaps` and `smaps_rollup` while the process is idle; the existing performance script reports rollup PSS/RSS but does not retain full mapping detail. No GPU settings, system packages, or files outside the repository were changed.
