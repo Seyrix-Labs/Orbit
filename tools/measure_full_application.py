@@ -75,8 +75,11 @@ class Probe:
                 except (FileNotFoundError, ProcessLookupError):
                     pass
                 self.last_sample = now
-            if b"\n" not in self.pending:
-                ready = self.selector.select(min(.01, max(0, deadline - time.monotonic())))
+            while b"\n" not in self.pending:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("timed out waiting for Orbit diagnostics")
+                ready = self.selector.select(min(.01, remaining))
                 if not ready:
                     if self.process.poll() is not None:
                         raise RuntimeError(f"Orbit exited early with {self.process.returncode}")

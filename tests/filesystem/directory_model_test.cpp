@@ -109,6 +109,32 @@ private slots:
         scale.restart();model.setFilter(QStringLiteral("item-09"));QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),100,5000);qInfo()<<"10000-entry filter ms:"<<scale.elapsed();model.setFilter(QString());QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),10001,5000);
     }
 
+    void typeSortMatchesQtSuffixRules() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QStringList names={QStringLiteral("plain"),QStringLiteral(".profile"),QStringLiteral("archive.tar.gz"),
+                                 QStringLiteral("trailing."),QStringLiteral("note.TXT"),QStringLiteral("日本語.md")};
+        for(const QString &name:names){QFile file(root.filePath(name));QVERIFY(file.open(QIODevice::WriteOnly));file.close();}
+        QStringList expected=names;
+        std::sort(expected.begin(),expected.end(),[](const QString &a,const QString &b){
+            const int suffix=QString::compare(QFileInfo(a).suffix(),QFileInfo(b).suffix(),Qt::CaseInsensitive);
+            return suffix==0?a<b:suffix<0;
+        });
+        DirectoryModel model;model.setShowHidden(true);model.setPath(root.path());QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),5000);
+        model.setSortField(QStringLiteral("type"));QTRY_COMPARE_WITH_TIMEOUT(model.data(model.index(0),DirectoryModel::NameRole).toString(),expected.first(),5000);
+        QStringList actual;for(int row=0;row<model.rowCount();++row)actual.append(model.data(model.index(row),DirectoryModel::NameRole).toString());
+        QCOMPARE(actual,expected);
+    }
+
+    void filtersDuringBatchedEnumeration() {
+        QTemporaryDir root;QVERIFY(root.isValid());
+        for(int i=0;i<10000;++i){QFile file(root.filePath(QStringLiteral("item-%1").arg(i,5,10,QLatin1Char('0'))));QVERIFY(file.open(QIODevice::WriteOnly));file.close();}
+        DirectoryModel model;bool changedFilter=false;
+        connect(&model,&QAbstractItemModel::rowsInserted,&model,[&]{if(!changedFilter){changedFilter=true;model.setFilter(QStringLiteral("item-000"));}});
+        model.setPath(root.path());QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),10000);
+        QVERIFY(changedFilter);QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),100,5000);
+        model.setFilter(QString());QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),10000,5000);
+    }
+
     void hundredThousandEntriesAndMonitoring() {
         QTemporaryDir root; QVERIFY(root.isValid());
         for(int i=0;i<100000;++i){QFile f(root.filePath(QStringLiteral("e%1").arg(i,6,10,QLatin1Char('0'))));QVERIFY(f.open(QIODevice::WriteOnly));f.close();}

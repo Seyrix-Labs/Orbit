@@ -335,3 +335,71 @@ An uninstrumented full app measured 0.000% one-core idle CPU over 30 seconds in 
 - The after full-app run passed model/QML counts, content hashes, history, sorting/filtering, monitoring, cancellation, shutdown during active 100k work, and 20 repeated 100k-to-empty round trips. Model-only completed three fresh 100k runs.
 - The 10 MiB recovery objective is unmet in both benchmarks. The final 1k and 10k model comparisons have one after process each; the full-app after comparison has one process and lacks matched before/after small-directory memory. These sample counts do not meet the requested three-process comparisons.
 - ASan/UBSan detected no CTest leaks. Compact storage, generation-scoped resources, and page-backed storage were not attempted; current measurements do not establish that they would return pages naturally. TSan and physical GPU checks remain assigned to later phases. Phase 0.2.7 was not started.
+
+## Phase 0.2.6.1 reclaimable directory storage evaluation
+
+**Date:** 2026-12-20. Source baseline: `3a65774`. Build: Release, GCC 16.2.1, Qt 6.12.1, glibc 2.44, x86_64. Model-only runs used the existing 1k/10k/100k fixtures, Qt offscreen, 20 ms `/proc/self/smaps_rollup` sampling, and three fresh processes per size. The 1k/10k runs returned to empty and settled naturally for 30 seconds. Each 100k run performed 20 100k-to-empty round trips and settled the final empty model for 30 seconds. No allocator trim was called. The complete-application runs used the same fixtures in three fresh Release processes, private Weston/Pixman, native Wayland, `QT_QUICK_BACKEND=software`, and 30-second initial and final empty settling. Each app process passed 59 transitions, including 20 large-directory round trips. Memory is MiB (1024 KiB); ranges are across fresh processes.
+
+### Controlled baseline
+
+| Entries | Initial RSS/PSS | Populated RSS/PSS | Sampled peak RSS/PSS | Final empty RSS/PSS | Final PSS minus baseline | Population + sort |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 13.04–13.11 / 3.29–3.31 | 13.66–13.73 / 3.79–3.81 | 13.82–13.89 / 3.92–3.94 | 13.82–13.89 / 3.71–3.72 | 0.40–0.42 | 13–15 ms |
+| 10,000 | 13.00–13.05 / 3.27–3.30 | 17.09–17.23 / 7.24–7.34 | 17.27–17.32 / 7.42–7.45 | 16.53–16.58 / 6.43–6.47 | 3.16–3.18 | 132–135 ms |
+| 100,000 | 13.06–13.08 / 3.30–3.31 | 57.25–57.63 / 47.37–47.74 | 80.65–83.99 / 70.54–73.86 | 70.65–74.00 / 60.74–63.86 | 57.44–60.57 | 597–619 ms |
+
+At 100k empty after cycle 20, glibc `uordblks` was 0.172–0.173 MiB and `fordblks` was 57.25–60.57 MiB. `malloc_info()` showed three arenas. Their free `rest` chunks were 16.1 MiB, 17.2–17.6 MiB, and 23.5–27.2 MiB. This accounts for nearly all reported glibc free arena bytes and confirms that the retained resident memory is predominantly free allocator storage at the sample point, not live model rows. Across the late 100k cycles, empty PSS still rose by 4.4–8.6 MiB from cycles 5 to 20 in these runs; the no-growth acceptance condition is not met.
+
+For the 1k/10k final empty checkpoints, glibc allocated/free/arena counters were 0.144/0.457/0.602 MiB and 0.145–0.146/3.217–3.222/3.363–3.367 MiB, respectively. The model benchmark observed three threads at initial/populated/peak checkpoints and one at final empty for all sizes. CSV and per-process `malloc_info()` XML for every run are retained under ignored `build/phase026-final-model-*` files.
+
+The current full application measured empty baseline RSS/PSS of 68.3–68.7 / 31.0–31.1 MiB, 100k populated RSS/PSS of 111.5–112.1 / 74.1–74.7 MiB, sampled peak RSS/PSS of 114.0–115.1 / 76.7–77.7 MiB, and final empty RSS/PSS of 104.2–105.3 / 66.6–67.6 MiB after 30 seconds. Recovery remained 35.6–36.6 MiB over baseline. Empty PSS rose a further 2.4–3.0 MiB across the 20 repeated round trips after the first settled return. Threads were five empty and six populated. At the populated 100k checkpoint, glibc reported 20.5 MiB allocated, 21.2–21.7 MiB free, and 41.7–42.2 MiB in arenas. Per-transition allocator counters are retained in the full-app JSONL. Idle CPU stayed at 0.000% of one core for 30 seconds.
+
+First-visit full-app timings across the three processes were 9 ms first batch / 23–26 ms ready at 1k, 86–88 / 165–171 ms at 10k, and 400–437 / 520–558 ms at 100k. Probe heartbeat maximums were 25, 29, and 30 ms. A verbose Release filesystem test measured 1k enumeration plus sort at 51 ms, 10k enumeration plus sort at 263 ms, 10k filtering at 50 ms, 100k first batch / ready at 294 / 405 ms, and a 1 ms timer heartbeat median/p95/p99/max of 9/11/18/20 ms. These test timings include fixture and QtTest polling overhead and are not standalone latency distributions.
+
+### Reclaimable storage prototype
+
+An isolated, non-production prototype used a `std::pmr::monotonic_buffer_resource` with a narrow Linux `mmap` upstream. It stored 100,000 compact metadata records in a `std::pmr::vector` and native/display filename bytes in a contiguous `std::pmr::vector<char>`, referenced by offsets. The 100k ASCII fixture required 3.2 MB of metadata and 2.4 MB of name bytes. Destruction of that generation unmapped its backing pages and reduced PSS from 6,684 KiB to 434 KiB (a 6.10 MiB drop) without allocator trimming. The prototype demonstrates that this backing strategy releases its own pages naturally.
+
+The prototype did not exercise Qt roles, escaped invalid UTF-8, metadata/icon storage, batching, model resets, or worker callbacks, so that result alone did not establish Orbit recovery. It did justify an end-to-end candidate with generation ownership, the existing cancellation checks, and Qt-owned role values.
+
+### Allocation-path analysis
+
+Before the candidate, each entry owned a `QByteArray` native name, a `QString` display name, metadata, and an icon key. The worker built a complete `QList<Entry>`, then moved 256-entry `QList<Entry>` payloads into queued callbacks and the model. Qt's implicit sharing meant sort/filter snapshots did not immediately deep-copy every string, but they extended the source list's lifetime; each worker also built a separate visible-index list. Temporary display-name, icon-suffix, and role/path conversions used Qt/glibc allocations. Reset swapped the model lists empty, while canceled workers and queued callbacks could still own their captures until their generation checks ran.
+
+At the baseline empty checkpoint, model rows and glibc allocated blocks were near zero while free arena storage remained 57.25–60.57 MiB across three arenas. The pool used up to two worker threads in addition to the owner thread. This identifies allocator-retained pages as the main model-only residual after live entries and pending work were gone. QML roles already returned owned `QVariant` values; the `ListView` and its visible delegates have separate Qt Quick lifetimes, which is why full-app PSS needs its own comparison. Generation sharing keeps mapped records alive until every worker or queued callback drops its owner, and local Qt views used by sort/filter never outlive that shared owner.
+
+### Integrated generation storage candidate
+
+The production candidate stores each generation's record vector, native filename bytes, and UTF-16 display names in a generation-owned `std::pmr::monotonic_buffer_resource` backed by private Linux `mmap` pages. Batch callbacks and sort/filter workers share the immutable generation owner rather than retaining per-batch Qt `QList<Entry>` payloads and implicit-shared entry snapshots. A loaded-entry count keeps view workers limited to batches already published. Model roles materialize owned Qt values; no view into the mapped storage escapes. Reset, cancellation, generation checks, incremental batch insertion, and the 256-entry batch size remain in force. Destroying the final generation owner unmaps its pages without allocator trimming.
+
+The isolated Release build used GCC 16.2.1, Qt 6.12.1, and glibc 2.44. Model-only runs used Qt offscreen, three fresh processes per size, 20 ms `smaps_rollup` sampling, and 30 seconds of natural empty settling. The 100k runs each included 20 100k-to-empty round trips. Values below are PSS in MiB; timing is population plus sort.
+
+| Entries | Initial empty PSS | Populated PSS | Final empty PSS | Final minus baseline | Population + sort |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 | 3.31–3.33 | 3.78–3.81 | 3.45–3.47 | 0.145 | 13–17 ms |
+| 10,000 | 3.31–3.33 | 7.37–9.39 | 3.66–3.68 | 0.355 | 127–136 ms |
+| 100,000 | 3.28–3.32 | 40.80–42.78 | 5.12–5.16 | 1.83–1.84 | 587–623 ms |
+
+For 100k, empty PSS rose only 20–24 KiB between cycles 5 and 20 in the three processes. Final empty allocator counters were 0.170 MiB allocated, 2.60 MiB free, and 2.77 MiB in glibc arenas. The baseline had 57.25–60.57 MiB free in three arenas. The mapped generation therefore returned the large directory pages naturally. The 1k and 10k results also returned close to each process's own empty baseline.
+
+The complete application used three fresh Release processes, private Weston/Pixman, native Wayland, Qt Quick's software scene graph, all 0/1/1k/10k/100k fixtures, model/QML count and content-hash checks, and 30-second initial and final empty settling. Every run passed 59 transitions, including 21 observed 100k-to-empty returns, history, filtering/sorting, rapid cancellation, filesystem monitoring, failed-path recovery, and shutdown during active enumeration.
+
+| Measurement | Three-process result |
+|---|---:|
+| Initial empty PSS | 31.0–31.2 MiB |
+| First-visit 1k / 10k / 100k ready | 17–24 / 108–153 / 522–539 ms |
+| First-visit 100k first batch | 394–420 ms |
+| Populated 100k PSS | 67.0–71.1 MiB |
+| Sampled peak PSS | 72.6–74.0 MiB |
+| Final empty PSS after 30 seconds | 33.2–33.4 MiB |
+| Final PSS minus that process's baseline | 2.18–2.28 MiB |
+| Uninstrumented idle CPU over 30 seconds | 0.000% of one core in all runs |
+
+Full-app PSS checkpoints during the repeated round trips varied by 0.45–0.95 MiB within each process. From cycle 5 to cycle 20, PSS increased by 188–207 KiB and glibc allocated bytes increased by 121–127 KiB. The 10 MiB recovery requirement passes with more than 7.7 MiB of margin, but this small full-app drift means the strict no-sustained-growth requirement is not claimed as passed. The model-only trace is flat after warmup. The full-app process also owns navigation history and QML/validation allocations outside the mapped generation; the measurements do not attribute the small drift to one of those owners.
+
+### Validation and outcome
+
+- Isolated Release CTest: pass, 2/2. Debug CTest: pass, 2/2. ASan/UBSan CTest with leak detection enabled: pass, 2/2; no sanitizer or leak reports.
+- All three native Wayland full-app processes passed the 59-transition suite and active-work shutdown. Existing filesystem cases passed, including invalid UTF-8, symlinks, monitoring overflow, cancellation, and the new filter-during-batched-enumeration regression.
+- The 10 MiB natural recovery target is met in model-only and full-app runs without `malloc_trim` or allocator replacement. Model-only PSS rose only 20–24 KiB from cycles 5 to 20. Full-app shows the small cycle-5-to-20 drift recorded above, so the all-criteria acceptance remains incomplete on the strict no-growth gate.
+- Phase 0.2.7 was not started. CSV, allocator XML, and full-app JSONL measurements are retained under ignored `build/phase026-candidate/` files.
