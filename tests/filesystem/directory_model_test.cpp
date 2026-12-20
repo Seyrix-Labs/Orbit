@@ -147,10 +147,10 @@ private slots:
         QCOMPARE(model.rowCount(),100000);
         QVERIFY(insertBatches>1);QVERIFY(ownerThread);
         QFile added(root.filePath(QStringLiteral("created")));QVERIFY(added.open(QIODevice::WriteOnly));added.close();
-        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),100001,5000);
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),100001,15000);
         const QString renamed=root.filePath(QStringLiteral("renamed"));QVERIFY(added.rename(renamed));
-        QTRY_VERIFY_WITH_TIMEOUT([&]{for(int i=0;i<model.rowCount();++i)if(model.data(model.index(i),DirectoryModel::NameRole).toString()==QStringLiteral("renamed"))return true;return false;}(),5000);
-        QVERIFY(QFile::remove(renamed));QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),100000,5000);
+        QTRY_VERIFY_WITH_TIMEOUT([&]{for(int i=0;i<model.rowCount();++i)if(model.data(model.index(i),DirectoryModel::NameRole).toString()==QStringLiteral("renamed"))return true;return false;}(),15000);
+        QVERIFY(QFile::remove(renamed));QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(),100000,15000);
     }
 
     void shutdownDuringEnumeration() {
@@ -159,6 +159,35 @@ private slots:
         QElapsedTimer elapsed;elapsed.start();
         { DirectoryModel model;model.setPath(root.path());QCOMPARE(model.state(),QStringLiteral("loading")); }
         QVERIFY(elapsed.elapsed()<10000);
+    }
+
+    void generationsReleaseMappedArenaOnNavigationAndDestruction() {
+        QTemporaryDir root;QVERIFY(root.isValid());
+        const QString large=root.filePath(QStringLiteral("large"));
+        const QString empty=root.filePath(QStringLiteral("empty"));
+        QVERIFY(QDir().mkdir(large));QVERIFY(QDir().mkdir(empty));
+        for(int i=0;i<1024;++i){QFile file(QDir(large).filePath(QStringLiteral("entry-%1").arg(i,4,10,QLatin1Char('0'))));QVERIFY(file.open(QIODevice::WriteOnly));file.close();}
+
+        const qsizetype baselineGenerations=DirectoryModel::liveGenerationCount();
+        const qsizetype baselineMappedBytes=DirectoryModel::liveGenerationMappedBytes();
+        for(int iteration=0;iteration<3;++iteration){
+            {
+                DirectoryModel model;
+                model.setPath(large);
+                QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),30000);
+                QCOMPARE(model.rowCount(),1024);
+                QTRY_COMPARE_WITH_TIMEOUT(DirectoryModel::liveGenerationCount(),baselineGenerations+1,15000);
+                QVERIFY(DirectoryModel::liveGenerationMappedBytes()>baselineMappedBytes);
+
+                model.setPath(empty);
+                QTRY_COMPARE_WITH_TIMEOUT(model.state(),QStringLiteral("ready"),15000);
+                QCOMPARE(model.rowCount(),0);
+                QTRY_COMPARE_WITH_TIMEOUT(DirectoryModel::liveGenerationCount(),baselineGenerations,15000);
+                QTRY_COMPARE_WITH_TIMEOUT(DirectoryModel::liveGenerationMappedBytes(),baselineMappedBytes,15000);
+            }
+            QTRY_COMPARE_WITH_TIMEOUT(DirectoryModel::liveGenerationCount(),baselineGenerations,15000);
+            QTRY_COMPARE_WITH_TIMEOUT(DirectoryModel::liveGenerationMappedBytes(),baselineMappedBytes,15000);
+        }
     }
 
     void monitoringDeletionRelocationReplacementAndBursts() {

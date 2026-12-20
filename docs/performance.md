@@ -466,3 +466,79 @@ System Qt probes passed for QWaitCondition wait/wake, queued QObject invocation,
 The available, isolated route is a Clang 23 TSan build of Qt 6.12.1 Base and Declarative, including Core, Gui, Test, QML, Quick and Quick Controls 2, plus Qt Wayland's native platform plugin, followed by an Orbit build using that prefix and runtime. No Qt source checkout or cache was found. Estimated cost is 1–3 hours and 10–20 GiB temporary storage on the 16-logical-CPU host; 623 GiB is free. This estimate includes framework source/build/install and assumes existing development dependencies suffice. Qt's primary build instructions are [here](https://doc.qt.io/qt-6/linux-building.html), with Linux dependencies listed [here](https://doc.qt.io/qt-6.12/linux-requirements.html). No system packages, downloads, or framework build were performed. The required isolated build plus full acceptance matrix was not a reliable fit for the 90-minute phase budget.
 
 No report identified a conflicting access to an Orbit-owned model field or callback. Since system Qt's pool and wait-condition code is uninstrumented and the TSan runtime also produced a registry failure in the prior suite, the reports cannot confirm or dismiss an Orbit defect. No production changes were made. Instrumented-Qt controls, the full concurrency workload matrix, and native Wayland TSan startup/shutdown remain unvalidated; Phase 0.2.7 is **BLOCKED**, not PASS. Phase 0.2.6 results above are preserved unchanged.
+
+## Phase 0.2.7.1 staged filesystem TSan validation
+
+**Date:** 2026-12-20. **Baseline:** `536877d2394046fbcdd3843a92a78a410b2fbf57`. The Qt Base 6.12.1 source archive came from the official [Qt download archive](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz.mirrorlist), measured 51,507,200 bytes, and verified as SHA-256 `cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53`. Clang 23.1.5, CMake 4.5.1, and Ninja 1.13.2 were already installed. No system package was installed and system Qt under `/usr` was untouched.
+
+### Reproduction
+
+Download and verify Qt Base, then configure a separate build directory. The source archive and every build/install artifact remain under ignored `build/tsan-qt/`.
+
+```sh
+mkdir -p build/tsan-qt/download build/tsan-qt/logs build/tsan-qt/build
+curl --fail --location --retry 2 --connect-timeout 20 --max-time 900 \
+  --output build/tsan-qt/download/qtbase-everywhere-src-6.12.1.tar.xz \
+  https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz
+echo 'cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53  build/tsan-qt/download/qtbase-everywhere-src-6.12.1.tar.xz' | sha256sum --check
+tar -xJf build/tsan-qt/download/qtbase-everywhere-src-6.12.1.tar.xz --no-same-owner -C build/tsan-qt
+cd build/tsan-qt/build
+env CC=/usr/bin/clang CXX=/usr/bin/clang++ \
+  ../qtbase-everywhere-src-6.12.1/configure \
+  -prefix "$PWD/../prefix" -no-gui -no-dbus -no-icu -no-openssl \
+  -sanitize thread -debug -nomake examples -nomake tests -cmake-generator Ninja
+cmake --build . --parallel 4 --target Core Test
+```
+
+Qt's top-level install script visits every configured Qt Base module and fails when it reaches an intentionally unbuilt library. Install the Core/Test developer metadata, their generated module install scripts, and Qt's host tools explicitly:
+
+```sh
+cmake --install . --component Devel
+cmake -DCMAKE_INSTALL_PREFIX="$PWD/../prefix" -DCMAKE_INSTALL_COMPONENT=Unspecified \
+  -P src/corelib/cmake_install.cmake
+cmake -DCMAKE_INSTALL_PREFIX="$PWD/../prefix" -DCMAKE_INSTALL_COMPONENT=Unspecified \
+  -P src/testlib/cmake_install.cmake
+cmake --build . --parallel 4 --target host_tools
+cmake --install . --component host_tools
+cmake -E copy_if_different lib/cmake/Qt6CoreTools/Qt6CoreToolsTargets.cmake \
+  ../prefix/lib/cmake/Qt6CoreTools/Qt6CoreToolsTargets.cmake
+cmake -E copy_if_different lib/cmake/Qt6CoreTools/Qt6CoreToolsAdditionalTargetInfo.cmake \
+  ../prefix/lib/cmake/Qt6CoreTools/Qt6CoreToolsAdditionalTargetInfo.cmake
+cmake -E copy_directory mkspecs/linux-clang ../prefix/mkspecs/linux-clang
+```
+
+Configure and build Orbit without its graphical application, using only that prefix and the same instrumented compiler/runtime:
+
+```sh
+cd ../../..
+cmake -S . -B build/tsan-qt/orbit -G Ninja \
+  -DCMAKE_PREFIX_PATH="$PWD/build/tsan-qt/prefix" \
+  -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+  -DCMAKE_CXX_FLAGS='-fsanitize=thread -fno-omit-frame-pointer' \
+  -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread' \
+  -DCMAKE_SHARED_LINKER_FLAGS='-fsanitize=thread' \
+  -DBUILD_TESTING=ON -DORBIT_BUILD_APP=OFF -DORBIT_BUILD_TSAN_CONTROLS=ON
+cmake --build build/tsan-qt/orbit --parallel 4 \
+  --target orbit_filesystem_tests orbit_tsan_controls
+python3 tools/run_tsan_controls.py build/tsan-qt/orbit/orbit_tsan_controls
+TSAN_OPTIONS='halt_on_error=1:exitcode=66' \
+  ctest --test-dir build/tsan-qt/orbit --output-on-failure
+```
+
+### Results and resource use
+
+`ldd build/tsan-qt/orbit/orbit_filesystem_tests` resolved `libQt6Core.so.6` and `libQt6Test.so.6` under `build/tsan-qt/prefix/lib`. The installed Core library contained unresolved `__tsan_read*`, `__tsan_write*`, and `__tsan_init` instrumentation symbols for the executable's matching Clang runtime. Orbit's CMake cache recorded Clang 23 and `-fsanitize=thread` compile and link flags.
+
+The deliberate plain-data race emitted `WARNING: ThreadSanitizer: data race` and exited 66 in all three control repetitions. The mutex-protected counter, QWaitCondition wait/wake, QThreadPool task completion and teardown, and queued QObject callback each passed three times with no sanitizer warning or thread-lifetime report. The final positive race report is retained in ignored `build/tsan-qt/logs/race-positive.log`.
+
+The final filesystem CTest passed 1/1 in 222.45 seconds. Its Qt Test output reported 17 passed, 0 failed, and no TSan report. The 100,000-entry fixture completed enumeration/sorting in 9,805 ms; first batch arrived at 5,333 ms. The 1,000-entry PMR/mmap lifetime test passed three construction/navigation/destruction cycles and returned both generation and mapped-byte counters to baseline. The test's asynchronous monitoring waits are 15 seconds to accommodate the observed instrumented latency; row-count and state assertions are unchanged. A prior run hit the former 5-second limit at 5.45 seconds, and the next hit another at 9.5 seconds. Neither run emitted a sanitizer warning.
+
+Qt Core and Test compiled in 218.7 seconds across 365 Ninja steps. The Qt Base `host_tools` target compiled in 40.8 seconds across 111 steps, using four jobs. Peak sampled RSS of the build process tree was 1,016.6 MiB for Core/Test and 818.2 MiB for host tools. The installed prefix is 206 MiB. The maximum observed aggregate `build/tsan-qt/` footprint was 1,301,126,600 bytes (1.30 GB), including the 49.1 MiB archive, 336 MiB extracted source, build tree, prefix, Orbit build, and logs. Final free disk was 668,151,369,728 bytes (about 623 GiB). Resource samples used `du`, `df`, and a one-second `/proc` process-tree RSS sampler; no allocator trimming or system changes were used.
+
+Qt source, build output, installed libraries, and detailed configure/build/test logs remain ignored under `build/tsan-qt/` so the build can be resumed or extended. They may be removed after graphical validation is complete, or if that follow-up is declined; the tracked instructions and source hashes are sufficient to reproduce the environment.
+
+### Feasibility of graphical extension
+
+Qt Gui is in the already downloaded Qt Base source. Qt Quick, QML, and Quick Controls are in Qt Declarative; Qt Shader Tools and Qt Wayland are separate small source archives. Qt's official archive lists Qt Declarative at 39,178,196 bytes (37 MiB), Qt Shader Tools at 1,244,764 bytes, and Qt Wayland at 908,124 bytes ([Declarative](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtdeclarative-everywhere-src-6.12.1.tar.xz.mirrorlist), [Shader Tools](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtshadertools-everywhere-src-6.12.1.tar.xz.mirrorlist), [Wayland](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtwayland-everywhere-src-6.12.1.tar.xz.mirrorlist)). The source downloads total about 41.3 MB (39.4 MiB); expanded sources and instrumented build artifacts are substantially larger.
+
+On this host, extending the same Clang 23/TSan build at four jobs is feasible. Estimate 45–90 minutes of additional compilation, 4–8 GiB additional temporary storage, and 300–600 MiB of additional installed Qt modules. Wayland client/server, protocol, xkbcommon, DRM, and EGL pkg-config dependencies are present; the exact Qt configure feature probes still need to run. These figures are planning estimates, not measured results. No graphical modules were downloaded or built. Explicit approval is required before continuing to them.
