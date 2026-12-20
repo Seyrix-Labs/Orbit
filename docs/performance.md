@@ -94,3 +94,90 @@ Run each command three times for the recorded comparison. Capture `/proc/PID/sma
 The native Wayland smoke test passed on the private Weston/Pixman socket with `DISPLAY` unset. These are idle process measurements only. They do not contain 1,000/10,000/100,000-entry population, peak, or post-return recovery samples; they do not establish a leak or allocator retention pattern. Mesa PSS remains much higher than offscreen/software-scene-graph PSS, consistent with the earlier attribution to the software OpenGL stack. The permanent backend was not changed.
 
 The memory measurement script reports one idle thread count alongside RSS/PSS. Directory-size memory and thread trends remain unmeasured because the existing app has no test-only directory launch control and introducing one would alter application behavior outside the requested validation scope.
+
+## Phase 0.2.2 final filesystem validation
+
+**Date:** 2026-12-20. **Baseline:** `f63e6a6`. **Build:** GCC 16.2.1, Qt 6.12.1, x86_64 Linux. Timings below use the existing `QElapsedTimer` monotonic clock.
+
+| Check | Result |
+|---|---|
+| Debug build and CTest | Pass, 2/2 tests; filesystem suite 13.59 s |
+| Release build and CTest | Pass, 2/2 tests; filesystem suite 10.35 s |
+| ASan/UBSan build and CTest, leak detection enabled | Pass, 2/2 tests; filesystem suite 32.47 s |
+| Native Wayland smoke, Mesa software OpenGL | Pass on private Weston 15.0.1 headless/Pixman, `DISPLAY` unset |
+| Native Wayland smoke, Qt Quick software scene graph | Pass on the same private compositor |
+
+Focused Release probes measured 1,000-entry enumeration plus sort at 50 ms, 10,000 entries at 52 ms, and a 10,000-entry filter at 50 ms. Their `QTRY_*` checks use 50 ms polling, so these are coarse observed completion bounds, not precise operation latencies. The 100,000-entry model test reported first batch at 285 ms and completion with sort at 409 ms. It observes `rowsInserted`, `state == ready`, and row count. The repeated-navigation test reported median/p95/p99/maximum 1 ms timer heartbeat delays of 9/11/13/13 ms. That profile mixes enumeration, sorting and filtering; it measures event-loop timer delivery, not rendering.
+
+### Populated-directory memory and timings
+
+Three runs were collected for each size and configuration (36 runs total). The temporary in-repository validation driver linked `orbit_filesystem` and created a 960×640 `QQuickWindow`; it did not load Orbit's full QML screen. This isolates model population under the three Qt platform/scene-graph configurations, but its absolute idle PSS is not comparable to the full-app baselines above. `QElapsedTimer` supplied monotonic timing. `/proc/<pid>/smaps_rollup` and `/proc/<pid>/status` were sampled every 20 ms and at phase boundaries. Peaks below are sampled peaks, not absolute peaks. Memory is MiB (1024 KiB); values are means across runs except enumeration peak ranges (minimum to maximum of the three run peaks) and times (median).
+
+| Configuration | Entries | Initial idle RSS/PSS | Enumeration peak RSS/PSS | Settled RSS/PSS | Highest sort/filter RSS/PSS | Recovered empty RSS/PSS | Idle/peak threads |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Offscreen | 0 | 33.2/12.7 | 33.2/12.7 | 33.2/12.7 | 33.2/12.7 | 33.2/12.7 | 2–3/3 |
+| Offscreen | 1,000 | 33.3/12.8 | 34.6–34.8/13.9–14.1 | 34.6/14.0 | 34.9/14.3 | 34.9/14.3 | 2–3/3 |
+| Offscreen | 10,000 | 33.3/12.7 | 44.2–45.5/23.7–24.9 | 45.0/24.4 | 48.4/27.9 | 47.5/26.9 | 2–3/3 |
+| Offscreen | 100,000 | 33.2/12.7 | 140.6–142.0/120.0–121.4 | 141.1/120.5 | 169.6/149.2 | 160.4/139.9 | 2–3/3 |
+| Wayland + Mesa software OpenGL | 0 | 165.0/112.5 | 164.9–165.8/112.6–113.0 | 165.8/112.9 | 167.6/114.3 | 167.5/113.0 | 39–40/40 |
+| Wayland + Mesa software OpenGL | 1,000 | 165.0/112.1 | 168.6–168.8/115.3–115.4 | 168.7/115.3 | 169.1/115.4 | 169.0/114.4 | 39/40 |
+| Wayland + Mesa software OpenGL | 10,000 | 165.0/112.9 | 177.7–177.9/123.2 | 177.8/123.2 | 180.8/126.2 | 180.7/126.1 | 39/40 |
+| Wayland + Mesa software OpenGL | 100,000 | 164.9/112.9 | 277.1–292.1/222.7–237.4 | 282.3/227.7 | 320.6/266.2 | 293.8/239.2 | 39–40/40 |
+| Wayland + Qt Quick software scene graph | 0 | 47.0/20.5 | 46.8–47.2/20.5–20.6 | 47.0/20.6 | 49.8/21.9 | 49.6/21.9 | 5–6/6 |
+| Wayland + Qt Quick software scene graph | 1,000 | 46.9/20.5 | 48.1–50.9/21.8–23.1 | 49.9/22.7 | 51.2/23.4 | 51.1/23.4 | 5–6/6 |
+| Wayland + Qt Quick software scene graph | 10,000 | 47.0/20.5 | 59.7–60.0/30.7–30.8 | 59.9/30.8 | 62.9/33.7 | 62.8/33.7 | 5/6 |
+| Wayland + Qt Quick software scene graph | 100,000 | 47.0/20.5 | 156.8–168.6/127.7–139.5 | 161.5/132.5 | 197.6/168.5 | 180.9/151.8 | 5/6 |
+
+The timing table reports median milliseconds across three runs. Empty directories have no first inserted batch.
+
+| Configuration | Entries | First batch | Enumeration ready | Name sort | Size sort | Modified sort | Filter | 20 rapid filters |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Offscreen | 0 | — | 2 | 1 | 1 | 1 | 0 | 0 |
+| Offscreen | 1,000 | 3 | 5 | 1 | 1 | 1 | 1 | 1 |
+| Offscreen | 10,000 | 31 | 43 | 8 | 4 | 4 | 4 | 5 |
+| Offscreen | 100,000 | 317 | 469 | 104 | 49 | 50 | 56 | 56 |
+| Wayland + Mesa software OpenGL | 0 | — | 5 | 3 | 2 | 3 | 2 | 2 |
+| Wayland + Mesa software OpenGL | 1,000 | 4 | 10 | 4 | 3 | 2 | 3 | 3 |
+| Wayland + Mesa software OpenGL | 10,000 | 32 | 47 | 10 | 7 | 6 | 6 | 6 |
+| Wayland + Mesa software OpenGL | 100,000 | 342 | 505 | 106 | 60 | 61 | 65 | 66 |
+| Wayland + Qt Quick software scene graph | 0 | — | 3 | 1 | 1 | 1 | 1 | 1 |
+| Wayland + Qt Quick software scene graph | 1,000 | 4 | 6 | 1 | 1 | 1 | 1 | 1 |
+| Wayland + Qt Quick software scene graph | 10,000 | 31 | 44 | 8 | 5 | 5 | 5 | 5 |
+| Wayland + Qt Quick software scene graph | 100,000 | 314 | 462 | 108 | 62 | 56 | 69 | 65 |
+
+Completion used `rowsInserted` for first batch, ready state plus row count for enumeration/recovery, and `modelReset` for sort/filter completion. Empty-directory recovery is the first measured state after returning from the populated directory; the 100k recovery values show substantial retained resident memory. No allocator cache was released or measurement manipulated.
+
+### Heartbeat profiles
+
+A 1 ms `QTimer` recorded event-loop delay separately for each operation. The table aggregates per-run profiles across sizes/configurations: median of run medians, and maximum observed run p95/p99/max. Short operations sometimes produced too few timer ticks for a meaningful per-run percentile; 35–36 of 36 profiles were available per operation. These values measure Qt event-loop timer delivery, not rendered frame pacing.
+
+| Operation | Median of run medians | Maximum run p95 | Maximum run p99 | Maximum delay |
+|---|---:|---:|---:|---:|
+| Enumeration | 0 ms | 6 ms | 7 ms | 18 ms |
+| Name sorting | 0 ms | 5 ms | 11 ms | 11 ms |
+| Size sorting | 0 ms | 5 ms | 11 ms | 11 ms |
+| Modification-time sorting | 0 ms | 6 ms | 13 ms | 13 ms |
+| Filename filtering | 0 ms | 5 ms | 11 ms | 11 ms |
+| 20 rapid filter changes | 0 ms | 5 ms | 10 ms | 10 ms |
+
+### Repeated 100k navigation
+
+Each configuration ran three fresh-process traces. Each trace enumerated 100,000 entries, returned to empty, then repeated 100k-to-empty navigation three times, sampling after a 100 ms natural settle. Mean recovered PSS across the three processes was:
+
+| Configuration | First empty recovery | Repeat 1 | Repeat 2 | Repeat 3 |
+|---|---:|---:|---:|---:|
+| Offscreen | 139.9 MiB | 223.5 MiB | 224.1 MiB | 224.4 MiB |
+| Wayland + Mesa software OpenGL | 239.2 MiB | 319.9 MiB | 319.9 MiB | 319.9 MiB |
+| Wayland + Qt Quick software scene graph | 151.8 MiB | 236.0 MiB | 237.4 MiB | 237.8 MiB |
+
+The process retained a large additional amount after the first repeated round trip, then changed little over the next two. This shows incomplete recovery and a short observed plateau; it does not establish a leak or allocator cause. More cycles and a longer settle are needed to classify longer-term growth.
+
+### TSan and ownership review
+
+The filesystem library and tests link without Qt Quick, but still use Qt Core `QThreadPool`, queued QObject delivery and worker `QWaitCondition`. TSan CTest failed again with the `QWaitCondition::~QWaitCondition` versus `QWaitCondition::wait` report. The smoke test also reported Qt QML/libc shutdown activity and a TSan thread-registry failure. No report identifies an Orbit model field or worker callback body. No report was suppressed; TSan is not a pass.
+
+A deliberate two-`std::thread` race was detected (exit 66, one race warning), confirming the runtime can detect a simple race. This does not validate Qt synchronization. Source review found workers capture the model as queued-call context, read shared atomic cancellation flags, and check cancellation/generation in model-thread callbacks. Destruction sets current enumeration/view cancellation flags and waits for the model-owned pool before closing inotify. Obsolete requests cancel their own flags before scheduling the next generation. Existing tests cover cancellation, stale-generation rejection and destruction during enumeration. This review is not a definitive sanitizer result.
+
+A definitive future run requires Qt 6.12.1 Core (including `QThreadPool`/`QWaitCondition`), Test, QML/Quick and the transitive C/C++ runtime dependencies built with compatible TSan instrumentation, plus Orbit and the model tests rebuilt with the same compiler/runtime. Run model-only tests, then GUI shutdown tests and the deliberate-race control with normal reports enabled and no broad suppressions.
+
+No new functional defect was confirmed. Debug, Release, ASan/UBSan and both private native Wayland smoke configurations passed. The populated memory driver used a minimal Quick window rather than Orbit's complete QML scene, so its absolute totals are not full-application memory figures. Headless checks do not establish physical GPU rendering or display pacing.

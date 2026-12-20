@@ -58,3 +58,29 @@ The rebuilt TSan suite remains failed and is not classified as a clean pass. The
 - Three idle PSS/thread measurements per rendering configuration and a native Wayland/Pixman smoke check were completed in this follow-up; 1,000/10,000/100,000-entry peak and recovery measurements remain outstanding.
 - TSan remains blocked by Qt/runtime instrumentation; its reports do not confirm an Orbit race, and the required definitive TSan pass is outstanding.
 - Heartbeat percentiles were collected during repeated asynchronous navigation, but separate sorting/filtering-only and peak-memory workloads were not profiled.
+
+## Phase 0.2.2 final validation (2026-12-20)
+
+Baseline commit: `f63e6a6`. No application code or feature was added in this phase.
+
+### Regression checks
+
+- Debug build and CTest: pass, 2/2; filesystem test 13.59 s.
+- Release build and CTest: pass, 2/2; filesystem test 10.35 s.
+- ASan/UBSan with `ASAN_OPTIONS=detect_leaks=1`: pass, 2/2; filesystem test 32.47 s.
+- Native Wayland smoke with Mesa software OpenGL and with `QT_QUICK_BACKEND=software`: both pass on private Weston 15.0.1 headless/Pixman with `DISPLAY` unset.
+- Focused Release measurements: 1,000 entries 50 ms; 10,000 entries 52 ms; 100,000 entries first batch 285 ms and ready with sort 409 ms. The 1k/10k probes use 50 ms `QTRY_*` polling and should be treated as coarse upper bounds.
+- Existing 100-navigation, 1 ms Qt timer heartbeat: median/p95/p99/max 9/11/13/13 ms. It mixes enumeration, sort and filter and measures event-loop timer delay, not physical rendering.
+
+No new functional defect was confirmed.
+
+### Remaining acceptance blockers
+
+- The full populated memory matrix is now measured in three fresh runs per size and rendering configuration, using 20 ms `/proc` sampling plus phase-boundary samples. The tables in [performance.md](performance.md) record RSS/PSS, sampled peaks, settled and recovered values, threads, monotonic operation times, and separate heartbeat profiles. The temporary model driver used a minimal `QQuickWindow`, not Orbit's complete QML scene; absolute totals therefore do not substitute for full-application PSS.
+- Three additional 100k-to-empty round trips were recorded in each configuration with 100 ms natural settling. PSS rose substantially after the first repeated round trip, then changed little in the next two. This is incomplete recovery with a short observed plateau; it does not establish a leak or its cause. No allocator caches were released. More cycles and longer settling remain useful to classify long-term retention.
+- TSan remains inconclusive. The filesystem target is independent of Qt Quick but depends on uninstrumented Qt Core pool and queued-delivery internals. The repeated report is `QWaitCondition::~QWaitCondition` versus worker `QWaitCondition::wait`; the smoke test also reports Qt QML/libc shutdown activity and a TSan registry failure. No report identifies an Orbit model field or worker callback body, and none was suppressed.
+- TSan's deliberate two-thread race negative control was detected (exit 66, one data-race warning). This confirms basic detector operation, not Qt synchronization correctness.
+
+Worker ownership review: each worker uses the model as the queued-call context, shared atomic cancellation flags, and generation checks in model-thread callbacks. The destructor cancels current enumeration and view jobs and waits for the model-owned pool before closing inotify; superseded requests cancel their own tokens. Functional tests cover cancellation, stale results and active-work destruction. This does not replace instrumented-framework TSan validation.
+
+For a definitive TSan result, build Qt 6.12.1 Core (including `QThreadPool`/`QWaitCondition`), Test, QML/Quick and transitive C/C++ runtime libraries with compatible TSan instrumentation, then rebuild Orbit and tests with the same compiler/runtime. Run model-only, GUI shutdown and negative-control tests without broad suppressions.
