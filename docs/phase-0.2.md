@@ -84,3 +84,25 @@ No new functional defect was confirmed.
 Worker ownership review: each worker uses the model as the queued-call context, shared atomic cancellation flags, and generation checks in model-thread callbacks. The destructor cancels current enumeration and view jobs and waits for the model-owned pool before closing inotify; superseded requests cancel their own tokens. Functional tests cover cancellation, stale results and active-work destruction. This does not replace instrumented-framework TSan validation.
 
 For a definitive TSan result, build Qt 6.12.1 Core (including `QThreadPool`/`QWaitCondition`), Test, QML/Quick and transitive C/C++ runtime libraries with compatible TSan instrumentation, then rebuild Orbit and tests with the same compiler/runtime. Run model-only, GUI shutdown and negative-control tests without broad suppressions.
+
+## Phase 0.2.3 filesystem memory optimization
+
+Baseline commit: `08c45cd`. The model now stores one complete `Entry` array and a sorted visible-index array. Native and display absolute paths are reconstructed on role access, avoiding their per-entry storage. Batch insertion moves entries into source storage. Full-entry copies during sort/filter were replaced by sorted indices, and model lists are swapped with empty lists on reset to release capacity. Filename bytes, escaped display names, symlink checks, metadata, sorting tie-breaks, history and async cancellation remain intact.
+
+### Validation
+
+- Release CTest: pass, 2/2.
+- Debug CTest: pass, 2/2; filesystem suite 13.54 s.
+- ASan/UBSan CTest with leak detection: pass, 2/2; filesystem suite 26.99 s.
+- Native Wayland smoke with `QT_QUICK_BACKEND=software`: pass on private Weston 15.0.1 headless/Pixman, with `DISPLAY` unset.
+- Existing fixtures passed for 1k, 10k and 100k directories, invalid UTF-8 names and native path roles, symlinks, metadata, history, cancellation, shutdown, inotify monitoring and overflow recovery.
+- Focused Release timings: 1k enumeration/sort 50 ms; 10k 52 ms; 100k first batch 264 ms and ready with sort 355 ms. The prior 100k baseline was 281/403 ms. QTRY polling limits precision for the 1k/10k results.
+- 1 ms event-loop heartbeat during 100 mixed navigations and sort/filter changes: median/p95/p99/max 9/10/11/12 ms.
+
+### Memory result and limits
+
+The reproducible QCore-only driver and command are in [performance.md](performance.md). Measured incremental PSS was 0.50 MiB at 1k, 4.05 MiB at 10k and 44.76 MiB at 100k. Against the prior, non-identical minimal-Quick-window baseline, this is about a 58% lower 100k increment; treat it as directional rather than a controlled comparison. The 100k process measured 48.20 MiB populated PSS and 38.21 MiB after the first empty return, unchanged after 1/5/30 seconds. Following 20 further cycles, empty PSS reached 64.69 MiB, 61.25 MiB above the 3.44 MiB baseline. It rose through cycle 4 and stayed effectively flat from cycles 5–20.
+
+Confirmed root cause of the large live footprint: duplicated full entries, redundant absolute paths, and full-entry sort/filter snapshots. The implementation removes those costs. Confirmed after reset: zero live rows and zero source/visible list capacity. Process-level residual memory remains unexplained below the allocator boundary. Allocator caching/fragmentation is plausible, but no allocator profiler was used, so this is not classified as a leak. The 10 MiB empty-return objective is unmet; growth during cycles 1–4 also means stability across the whole 20-cycle trace is unmet. Exact pending worker count and live allocator blocks could not be measured through Qt's public interfaces. No forced trim was used.
+
+Full TSan remains deferred and the prior failing uninstrumented-Qt configuration was not rerun. Phase 0.3 was not started.

@@ -180,4 +180,56 @@ A deliberate two-`std::thread` race was detected (exit 66, one race warning), co
 
 A definitive future run requires Qt 6.12.1 Core (including `QThreadPool`/`QWaitCondition`), Test, QML/Quick and the transitive C/C++ runtime dependencies built with compatible TSan instrumentation, plus Orbit and the model tests rebuilt with the same compiler/runtime. Run model-only tests, then GUI shutdown tests and the deliberate-race control with normal reports enabled and no broad suppressions.
 
+## Phase 0.2.3 filesystem memory optimization
+
+**Date:** 2026-12-20. **Baseline:** `08c45cd`. Release, GCC 16.2, Qt 6.12.1. The retained `orbit_memory_benchmark` target links only the filesystem model and Qt Core. It samples Linux `smaps_rollup` every 20 ms during transitions, then reports RSS/PSS, PSS anonymous/file components, live rows and thread count. Qt's private pool queue depth is not exposed by this driver. Source review confirms the pool limit is two threads and reset swaps both model lists for empty lists, making their live size and capacity zero.
+
+Reproduce with the existing repository fixtures:
+
+```sh
+cmake --build build/release --target orbit_memory_benchmark
+QT_QPA_PLATFORM=offscreen ./build/release/orbit_memory_benchmark "$PWD/build/populated-fixtures/n1000" "$PWD/build/populated-fixtures/empty" 1000
+QT_QPA_PLATFORM=offscreen ./build/release/orbit_memory_benchmark "$PWD/build/populated-fixtures/n10000" "$PWD/build/populated-fixtures/empty" 10000
+QT_QPA_PLATFORM=offscreen ./build/release/orbit_memory_benchmark "$PWD/build/populated-fixtures/n100000" "$PWD/build/populated-fixtures/empty" 100000 20
+```
+
+The 100k command records populated memory immediately and at 1, 5 and 30 seconds, then records the first empty return immediately and at 1, 5 and 30 seconds. It performs 20 further populated/empty round trips. CSV memory units are KiB; RSS/PSS are process values and anonymous/file are PSS components.
+
+### Attribution and changes
+
+Previously each `Entry` stored native filename, native absolute path, display filename and display absolute path. `m_entries` and `m_visible` both owned full `Entry` objects; sort/filter also built a full-entry result. The change stores one entry array, stores sorted visible indices, and constructs absolute paths from the current directory plus preserved filename only when a role is requested. Batches move entries into the source array. Reset swaps source and visible lists with empty lists to release their capacities. Metadata and symlink handling are unchanged.
+
+This removes two per-entry path objects/allocations, one full visible `Entry` copy, and full-entry sort/filter result copies. Sorting uses the same fields and native-name tie-break. Native bytes and display text remain owned because invalid-byte names require distinct byte-preserving and escaped representations. The model pool limit, cancellation tokens and generation checks are unchanged.
+
+### Offscreen measurements
+
+One run, QCore-only benchmark, values in MiB. Empty baseline was measured after the initial empty navigation became ready. Populated values were measured after sorting completed. Incremental PSS is populated PSS minus empty baseline.
+
+| Entries | Empty baseline RSS/PSS | Populated RSS/PSS | Incremental PSS |
+|---:|---:|---:|---:|
+| 1,000 | 13.13/3.48 | 13.75/3.98 | 0.50 |
+| 10,000 | 13.04/3.43 | 17.21/7.48 | 4.05 |
+| 100,000 | 13.04/3.44 | 57.92/48.20 | 44.76 |
+
+The prior 100k minimal-Quick-window run in this document measured 120.5 MiB settled PSS from a 12.7 MiB baseline (107.8 MiB incremental). The current QCore-only run is a different harness, so this is not a controlled comparison; its 44.8 MiB incremental result is about 58% lower and consistent with the removed copies. Existing asynchronous batch, sort/filter, cancellation and heartbeat tests exercise operation latency and GUI-thread responsiveness. The model memory driver contains no rendering path.
+
+### 100k return and settling
+
+| Point | RSS MiB | PSS MiB | Live rows | Threads |
+|---|---:|---:|---:|---:|
+| Empty baseline | 13.04 | 3.44 | 0 | 3 |
+| Populated, immediate | 57.92 | 48.20 | 100,000 | 3 |
+| Populated, 1 / 5 / 30 s | 58.17 | 48.21 | 100,000 | 1 |
+| First empty return, immediate | 48.18 | 38.21 | 0 | 2 |
+| First empty return, 1 / 5 / 30 s | 48.18 | 38.21 | 0 | 1 |
+| Empty after cycle 20 | 74.66 | 64.69 | 0 | 2 |
+
+Sampled peak was 84.66 MiB RSS / 74.69 MiB PSS. First empty-return memory stayed stable through 30 seconds. Empty-state PSS then rose in steps during cycles 1–4 and was effectively flat from cycle 5 through 20 (final change below 0.02 MiB). The model had zero live rows and its reset containers had zero size/capacity. This demonstrates process-level retention after repeated allocation churn; allocator caching or fragmentation is plausible, but no heap profiler was used to identify the allocator source and this is not evidence of a live-entry leak. No allocator trimming was used.
+
+The 50% incremental populated-memory objective is approximately met by the non-identical harness comparison above. The empty-return objective is not met: cycle-20 empty PSS is 61.25 MiB above baseline. The no-progressive-growth objective is met only after an initial rise through cycle 4, not across the full trace starting at cycle 1. Exact queued request counts and live allocation totals are unavailable from Qt's public model/pool interfaces; RSS/PSS measure resident memory rather than live allocator blocks.
+
+The focused post-change Release test reported 1k enumeration/sort at 50 ms, 10k at 52 ms, and 100k first batch / ready-with-sort at 264/355 ms. The previous recorded 100k baseline was 281/403 ms. The 1k/10k QTRY-based values are polling-granularity bounds; on this run the 1 ms heartbeat during 100 mixed navigations and sort/filter changes had median/p95/p99/max delays of 9/10/11/12 ms, compared with the prior 9/11/13/13 ms run. These runs show no responsiveness regression.
+
+Release, Debug and ASan/UBSan CTest with leak detection each passed 2/2. Native Wayland smoke passed on private Weston 15.0.1 headless/Pixman with `DISPLAY` unset and `QT_QUICK_BACKEND=software`. Full TSan remains deferred as requested; the unchanged failing configuration was not rerun.
+
 No new functional defect was confirmed. Debug, Release, ASan/UBSan and both private native Wayland smoke configurations passed. The populated memory driver used a minimal Quick window rather than Orbit's complete QML scene, so its absolute totals are not full-application memory figures. Headless checks do not establish physical GPU rendering or display pacing.

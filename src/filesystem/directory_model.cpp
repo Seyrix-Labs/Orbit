@@ -26,6 +26,9 @@ QString displayName(const QByteArray &bytes) {
     }
     return result;
 }
+QByteArray nativeChildPath(const QByteArray &parent, const QByteArray &name) {
+    return parent + (parent.endsWith('/') ? QByteArray() : QByteArray("/")) + name;
+}
 QString iconFor(const QString &path, const QString &name, bool dir, bool symlink, bool broken) {
     if (broken) return QStringLiteral("symlink-broken");
     const QString base = QFileInfo(path).fileName().toLower();
@@ -85,7 +88,7 @@ QString DirectoryModel::path() const{return m_path;} QString DirectoryModel::req
 QString DirectoryModel::errorString() const{return m_error;} QString DirectoryModel::state() const{return m_state;}
 bool DirectoryModel::showHidden()const{return m_showHidden;} bool DirectoryModel::directoriesFirst()const{return m_directoriesFirst;}
 QString DirectoryModel::sortField()const{return m_sortField;} bool DirectoryModel::ascending()const{return m_ascending;} QString DirectoryModel::filter()const{return m_filter;}
-void DirectoryModel::setPath(const QString &p){request(p,0);} void DirectoryModel::enter(int row){if(row>=0&&row<m_visible.size()&&m_visible.at(row).directory)request(m_visible.at(row).path,0,m_visible.at(row).nativePath);} void DirectoryModel::back(){if(m_historyIndex>0)request(QFile::decodeName(m_nativeHistory.at(m_historyIndex-1)),-1,m_nativeHistory.at(m_historyIndex-1));}
+void DirectoryModel::setPath(const QString &p){request(p,0);} void DirectoryModel::enter(int row){if(row>=0&&row<m_visible.size()&&m_entries.at(m_visible.at(row)).directory){const Entry &e=m_entries.at(m_visible.at(row));request(QDir(m_path).absoluteFilePath(e.name),0,nativeChildPath(m_nativePath,e.nativeName));}} void DirectoryModel::back(){if(m_historyIndex>0)request(QFile::decodeName(m_nativeHistory.at(m_historyIndex-1)),-1,m_nativeHistory.at(m_historyIndex-1));}
 void DirectoryModel::forward(){if(m_historyIndex+1<m_history.size())request(QFile::decodeName(m_nativeHistory.at(m_historyIndex+1)),1,m_nativeHistory.at(m_historyIndex+1));}
 void DirectoryModel::parentDirectory(){if(m_nativePath.isEmpty())return;QByteArray p=m_nativePath;while(p.size()>1&&p.endsWith('/'))p.chop(1);const qsizetype slash=p.lastIndexOf('/');if(slash<0)return;p=slash==0?QByteArray("/"):p.left(slash);if(p!=m_nativePath)request(QFile::decodeName(p),0,p);}
 void DirectoryModel::home(){request(QDir::homePath(),0);} void DirectoryModel::refresh(){if(m_state==QLatin1String("loading")){m_refreshPending=true;return;}if(!m_watchPath.isEmpty())request(QFile::decodeName(m_watchPath),2,m_watchPath);else if(!m_nativePath.isEmpty())request(m_path,2,m_nativePath);}
@@ -120,11 +123,11 @@ void DirectoryModel::request(const QString &input,int action,const QByteArray &n
                 struct stat ls{}; const int dfd=dirfd(dir); if(fstatat(dfd,name.constData(),&ls,AT_SYMLINK_NOFOLLOW)!=0)continue;
                 struct stat st=ls; const bool link=S_ISLNK(ls.st_mode); bool broken=false;
                 if(link&&fstatat(dfd,name.constData(),&st,0)!=0){broken=true;st=ls;}
-                Entry e; e.nativeName=name;e.nativePath=targetNative+(targetNative.endsWith('/')?"":"/")+name;e.name=displayName(name);e.path=QDir(candidate).absoluteFilePath(e.name);
+                Entry e; e.nativeName=name;e.name=displayName(name);const QString path=QDir(candidate).absoluteFilePath(e.name);
                 e.symlink=link;e.broken=broken;e.directory=S_ISDIR(st.st_mode);e.file=S_ISREG(st.st_mode);e.special=!e.directory&&!e.file&&!link;
                 e.readable=(st.st_mode&S_IRUSR)||(st.st_mode&S_IRGRP)||(st.st_mode&S_IROTH);e.writable=(st.st_mode&S_IWUSR)||(st.st_mode&S_IWGRP)||(st.st_mode&S_IWOTH);e.executable=(st.st_mode&S_IXUSR)||(st.st_mode&S_IXGRP)||(st.st_mode&S_IXOTH);
                 e.hidden=name.startsWith('.');e.size=static_cast<qint64>(st.st_size);e.modified=QDateTime::fromSecsSinceEpoch(st.st_mtime);
-                e.icon=iconFor(e.path,e.name,e.directory,link,broken);result.append(std::move(e)); errno=0;
+                e.icon=iconFor(path,e.name,e.directory,link,broken);result.append(std::move(e)); errno=0;
             }
             if(errno && error.isEmpty())error=QString::fromLocal8Bit(strerror(errno));
             closedir(dir);
@@ -141,7 +144,7 @@ void DirectoryModel::request(const QString &input,int action,const QByteArray &n
         QMetaObject::invokeMethod(self,[self,cancel,candidate,generation,action,targetNative,empty=result.isEmpty(),error=std::move(error)]()mutable{
             if(cancel->load()||self->m_generation!=generation)return;
             if(!error.isEmpty()) {self->m_refreshPending=false;self->installWatch(self->m_nativePath);self->m_error=error;self->m_state=QStringLiteral("error");emit self->errorStringChanged();emit self->stateChanged();if(self->m_requestedPath!=self->m_path){self->m_requestedPath=self->m_path;emit self->requestedPathChanged();}return;}
-            if(empty){self->commitPath(candidate,targetNative,action);self->m_entries.clear();self->beginResetModel();self->m_visible.clear();self->endResetModel();}
+            if(empty){self->commitPath(candidate,targetNative,action);self->beginResetModel();QList<Entry>().swap(self->m_entries);QList<qsizetype>().swap(self->m_visible);self->endResetModel();}
             self->m_error.clear();emit self->errorStringChanged();self->rebuildVisible();self->installWatch(targetNative);
         },Qt::QueuedConnection);
     }));
@@ -152,10 +155,10 @@ void DirectoryModel::commitPath(const QString &candidate,const QByteArray &nativ
     else if(action==-1)--m_historyIndex;else if(action==1)++m_historyIndex;
 }
 void DirectoryModel::appendBatch(QList<Entry> batch,const QString &candidate,const QByteArray &native,int action,bool first){
-    if(first){commitPath(candidate,native,action);m_entries.clear();beginResetModel();m_visible.clear();endResetModel();}
+    if(first){commitPath(candidate,native,action);beginResetModel();QList<Entry>().swap(m_entries);QList<qsizetype>().swap(m_visible);endResetModel();}
     int visibleCount=0;for(const Entry &e:batch)if((m_showHidden||!e.hidden)&&(m_filter.isEmpty()||e.name.contains(m_filter,Qt::CaseInsensitive)))++visibleCount;
     const int firstRow=static_cast<int>(m_visible.size());if(visibleCount)beginInsertRows({},firstRow,firstRow+visibleCount-1);
-    for(Entry &e:batch){m_entries.append(e);if((m_showHidden||!e.hidden)&&(m_filter.isEmpty()||e.name.contains(m_filter,Qt::CaseInsensitive)))m_visible.append(std::move(e));}
+    for(Entry &e:batch){const qsizetype index=m_entries.size();m_entries.append(std::move(e));const Entry &stored=m_entries.constLast();if((m_showHidden||!stored.hidden)&&(m_filter.isEmpty()||stored.name.contains(m_filter,Qt::CaseInsensitive)))m_visible.append(index);}
     if(visibleCount)endInsertRows();
 }
 void DirectoryModel::installWatch(const QByteArray &path){if(m_inotify<0||(m_watchPath==path&&m_watch>=0))return;const int watch=inotify_add_watch(m_inotify,path.constData(),IN_CREATE|IN_DELETE|IN_MOVED_FROM|IN_MOVED_TO|IN_ATTRIB|IN_CLOSE_WRITE|IN_DELETE_SELF|IN_MOVE_SELF|IN_ONLYDIR);if(watch<0)return;if(watch==m_watch){m_watchPath=path;return;}if(m_watch>=0)inotify_rm_watch(m_inotify,m_watch);m_watch=watch;m_watchPath=path;}
@@ -164,8 +167,8 @@ void DirectoryModel::rebuildVisible(){
     m_viewCancel=std::make_shared<std::atomic_bool>(false);const auto cancel=m_viewCancel;const quint64 generation=++m_viewGeneration;
     const auto entries=m_entries;const bool hidden=m_showHidden,dirsFirst=m_directoriesFirst,ascending=m_ascending;const QString filter=m_filter,field=m_sortField;const bool finishLoading=m_state==QLatin1String("loading");auto *self=this;
     m_pool.start(QRunnable::create([self,cancel,generation,entries,hidden,dirsFirst,ascending,filter,field,finishLoading]{
-        QList<Entry> items;items.reserve(entries.size());for(const Entry&e:entries){if(cancel->load())return;if((hidden||!e.hidden)&&(filter.isEmpty()||e.name.contains(filter,Qt::CaseInsensitive)))items.append(e);}
-        std::sort(items.begin(),items.end(),[&](const Entry&a,const Entry&b){if(dirsFirst&&a.directory!=b.directory)return a.directory;
+        QList<qsizetype> items;items.reserve(entries.size());for(qsizetype i=0;i<entries.size();++i){if(cancel->load())return;const Entry&e=entries.at(i);if((hidden||!e.hidden)&&(filter.isEmpty()||e.name.contains(filter,Qt::CaseInsensitive)))items.append(i);}
+        std::sort(items.begin(),items.end(),[&](qsizetype ai,qsizetype bi){const Entry&a=entries.at(ai);const Entry&b=entries.at(bi);if(dirsFirst&&a.directory!=b.directory)return a.directory;
             int cmp=0;if(field==QLatin1String("size"))cmp=a.size<b.size?-1:a.size>b.size?1:0;else if(field==QLatin1String("modified"))cmp=a.modified<b.modified?-1:a.modified>b.modified?1:0;else if(field==QLatin1String("type"))cmp=QString::compare(QFileInfo(a.name).suffix(),QFileInfo(b.name).suffix(),Qt::CaseInsensitive);else cmp=QString::compare(a.name,b.name,Qt::CaseInsensitive);
             if(cmp==0)cmp=a.nativeName.compare(b.nativeName);
             return ascending?cmp<0:cmp>0;});
@@ -175,5 +178,5 @@ void DirectoryModel::rebuildVisible(){
     }));
 }
 int DirectoryModel::rowCount(const QModelIndex &p)const{return p.isValid()?0:static_cast<int>(m_visible.size());}
-QVariant DirectoryModel::data(const QModelIndex&i,int role)const{if(!i.isValid()||i.row()<0||i.row()>=m_visible.size())return{};const Entry&e=m_visible.at(i.row());switch(role){case NameRole:return e.name;case PathRole:return e.path;case NativeNameRole:return e.nativeName;case NativePathRole:return e.nativePath;case IsDirectoryRole:return e.directory;case IsFileRole:return e.file;case IsSymlinkRole:return e.symlink;case IsBrokenSymlinkRole:return e.broken;case IsReadableRole:return e.readable;case IsWritableRole:return e.writable;case IsExecutableRole:return e.executable;case SizeRole:return e.size;case ModifiedRole:return e.modified;case IsHiddenRole:return e.hidden;case IsSpecialRole:return e.special;case IconKeyRole:return e.icon;default:return{};}}
+QVariant DirectoryModel::data(const QModelIndex&i,int role)const{if(!i.isValid()||i.row()<0||i.row()>=m_visible.size())return{};const Entry&e=m_entries.at(m_visible.at(i.row()));switch(role){case NameRole:return e.name;case PathRole:return QDir(m_path).absoluteFilePath(e.name);case NativeNameRole:return e.nativeName;case NativePathRole:return nativeChildPath(m_nativePath,e.nativeName);case IsDirectoryRole:return e.directory;case IsFileRole:return e.file;case IsSymlinkRole:return e.symlink;case IsBrokenSymlinkRole:return e.broken;case IsReadableRole:return e.readable;case IsWritableRole:return e.writable;case IsExecutableRole:return e.executable;case SizeRole:return e.size;case ModifiedRole:return e.modified;case IsHiddenRole:return e.hidden;case IsSpecialRole:return e.special;case IconKeyRole:return e.icon;default:return{};}}
 QHash<int,QByteArray> DirectoryModel::roleNames()const{return{{NameRole,"name"},{PathRole,"path"},{NativeNameRole,"nativeName"},{NativePathRole,"nativePath"},{IsDirectoryRole,"isDirectory"},{IsFileRole,"isFile"},{IsSymlinkRole,"isSymlink"},{IsBrokenSymlinkRole,"isBrokenSymlink"},{IsReadableRole,"isReadable"},{IsWritableRole,"isWritable"},{IsExecutableRole,"isExecutable"},{SizeRole,"size"},{ModifiedRole,"modified"},{IsHiddenRole,"isHidden"},{IsSpecialRole,"isSpecial"},{IconKeyRole,"iconKey"}};}

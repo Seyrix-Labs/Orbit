@@ -18,6 +18,9 @@ add_library(orbit_filesystem
 target_link_libraries(orbit_filesystem PUBLIC Qt6::Core)
 target_include_directories(orbit_filesystem PUBLIC src)
 
+add_executable(orbit_memory_benchmark EXCLUDE_FROM_ALL tools/measure_directory_memory.cpp)
+target_link_libraries(orbit_memory_benchmark PRIVATE orbit_filesystem)
+
 add_executable(orbit src/app/main.cpp)
 target_compile_definitions(orbit PRIVATE ORBIT_VERSION="${PROJECT_VERSION}")
 qt_add_qml_module(orbit
