@@ -403,3 +403,28 @@ Full-app PSS checkpoints during the repeated round trips varied by 0.45–0.95 M
 - All three native Wayland full-app processes passed the 59-transition suite and active-work shutdown. Existing filesystem cases passed, including invalid UTF-8, symlinks, monitoring overflow, cancellation, and the new filter-during-batched-enumeration regression.
 - The 10 MiB natural recovery target is met in model-only and full-app runs without `malloc_trim` or allocator replacement. Model-only PSS rose only 20–24 KiB from cycles 5 to 20. Full-app shows the small cycle-5-to-20 drift recorded above, so the all-criteria acceptance remains incomplete on the strict no-growth gate.
 - Phase 0.2.7 was not started. CSV, allocator XML, and full-app JSONL measurements are retained under ignored `build/phase026-candidate/` files.
+
+## Phase 0.2.6.3 final memory stability validation
+
+**Baseline:** `e1ebc0d`. **Build:** Release, GCC 16.2.1, Qt 6.12.1, glibc 2.44. Model-only used Qt offscreen; the full application used private Weston/Pixman and native Wayland with the Qt Quick software scene graph. Three fresh full-app processes and three fresh model-only processes each completed 100 100k-to-empty round trips. The model-only extended trace completed 300 cycles. All samples were natural; no allocator trim was used.
+
+### Cycle checkpoints
+
+PSS and glibc counters below are KiB. Model-only baseline PSS was 3,342–3,377 KiB. Full-app settled empty baseline PSS was 31,761–31,770 KiB. Each full-app process also passed the existing content/hash, QML count, rapid cancellation, history, monitoring, failure-recovery and active-shutdown checks.
+
+| Workload | Cycle 5 PSS | Cycle 20 PSS | Cycle 50 PSS | Cycle 100 PSS | Final empty after 30 s |
+|---|---:|---:|---:|---:|---:|
+| Model-only, three runs | 5,201–5,238 | 5,221–5,258 | 5,253–5,290 | 5,313–5,350 | 5,314–5,350 |
+| Full app, three runs | 33,470–33,498 | 33,679–33,739 | 33,574–33,639 | 33,522–33,595 | 33,907–34,263 after the subsequent functional checks |
+
+Full-app repeated-cycle PSS declined 134–218 KiB from cycle 20 to 100. Allocated glibc bytes changed +8 to +25 KiB from cycle 5 to 100, while free arena space increased 131–144 KiB. Final full-app PSS was 2.15–2.44 MiB over the settled baseline, within the 10 MiB natural-recovery threshold. The sampled peak PSS was 71.7–76.1 MiB. Threads were 5 at baseline and final empty. Cycle checkpoints had model rows and displayed rows at zero on empty returns. Validation hash work peaked at 28–65 ms per event and the heartbeat maximum was 25–30 ms; the 1 ms heartbeat and hashing are validation instrumentation and are inactive during the settled idle measurement.
+
+The model-only extended run did not plateau under repeated direct `setPath` calls. At empty returns, PSS and glibc live allocated bytes were 5,222 KiB / 169 KiB at cycle 5, 5,339 / 223 at cycle 100, 5,443 / 280 at cycle 200, and 5,531 / 321 at cycle 300. Free glibc arena bytes fell from 2,666 to 2,514 KiB; arena size stayed 2,836 KiB, thread count stayed at 1–2, and the 30-second final sample was 5,531 KiB PSS with zero rows. Across the three 100-cycle model runs, live allocated bytes rose identically from 169 KiB at cycle 5 to 223 KiB at cycle 100. This is not a leak of mapped directory generations: empty resets release `m_entries`, and generation pages are unmapped when their final shared owner is destroyed. Queued callbacks and view workers hold generation owners only while their work is pending; every wait completed at the expected ready/empty state. The existing probe does not expose live generation count or mapped capacity directly, so those quantities were verified by ownership/source inspection rather than a dedicated runtime counter.
+
+### Attribution and outcome
+
+The small sustained model-only increase is explained by navigation history. Direct navigation (`action == 0`) appends the destination whenever it differs from the current path; alternating the same empty and 100k paths therefore retains two more history records per round trip. At 300 cycles the history has intentionally retained roughly 600 additional path visits. Back/forward requests move the history index and do not append records. This is intentional user-visible history state, not obsolete generation ownership or an allocator-only fluctuation. The QML `ListView` is virtualized and its delegate count remains bounded by the visible viewport; the probes found no evidence of delegate accumulation. Validation output is read by the driver per event rather than retained in the Orbit process.
+
+The memory remains within 10 MiB of baseline after natural settling, and full-app cycle PSS reaches a plateau. However, direct-navigation history has no capacity limit and continues growing with navigation count. A history cap would discard user-visible back navigation and needs a product policy; no production change was justified within this phase. Therefore the overall acceptance is **not passed**: bounded retained memory has not been demonstrated for an indefinitely long direct-navigation session. No Phase 0.2.7 work was started.
+
+The attempted trace-off comparison was invalid: `ORBIT_VALIDATION_TRACE` is tested for presence, so setting it to an empty string still enables tracing. No instrumentation-overhead conclusion is drawn from that run. Debug, ASan/UBSan, leak checks and separate native smoke tests were not rerun because production code did not change; the three full-app Wayland integration runs themselves passed. Detailed raw CSV/JSONL outputs and temporary drivers remain under ignored `build/phase0263-*` paths.
