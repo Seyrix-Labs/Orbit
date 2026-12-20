@@ -294,4 +294,44 @@ For the populated 100,000-entry state, RSS was 116.0–116.4 MiB and PSS 78.1–
 
 The old Phase 0.2.4 runner remains in ignored `build/run_fullapp_memory_phase024*.py` files. It launches an executable in `build/allocator-fullapp-28b2b50`, which is no longer present, and its temporary instrumented application source was not retained. Its log contains no navigation events or signal trace. The old 90-second timeout therefore cannot be reconstructed from the retained evidence or attributed conclusively to model, QML, worker, or readiness detection.
 
-The retained actual-executable probe above reaches ready for every fixture and validates the complete scene; no current integration stall was reproduced. During this phase, the probe's empty-directory case was corrected to use `ready` rather than wait for `rowsInserted`, which is correctly absent for zero entries. Its QML count snapshot was also deferred one event-loop turn after `modelReset`; an immediate snapshot could observe the prior binding value for one turn. These are confirmed probe defects, but neither explains the historical timeout on 10,000 entries. The exact historical timeout cause is still unconfirmed, so the phase acceptance claim remains blocked on recovering the old probe source/log or equivalent evidence.
+The retained actual-executable probe above reaches ready for every fixture and validates the complete scene. Its empty-directory readiness and deferred QML count snapshot checks were corrected, but neither defect explains the historical 10,000-entry timeout. That timeout remains an inconclusive incident because the old executable, temporary probe source, and useful trace are unavailable. Separately, current full-application integration passed in three fresh 23-transition runs; this closes the present integration check without identifying the historical cause.
+
+## Phase 0.2.6 natural recovery
+
+**Date:** 2026-12-20. Release, GCC 16.2, Qt 6.12.1, glibc 2.44, x86_64. Model-only before/after runs used the same fixtures, offscreen Qt, 20 ms `/proc/self/smaps_rollup` sampling, 20 cycles at 100k, and 30 seconds of final natural settling. Memory is KiB. Each row is a fresh process. `op` is initial population plus sort latency; `used/free` are glibc `uordblks/fordblks` at final empty.
+
+| Size | Run | Initial RSS/PSS | Populated RSS/PSS | Peak RSS/PSS | Final empty RSS/PSS | Final anon PSS | op ms | used/free |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1k | before 1 | 13312/3375 | 13948/3889 | 14228/4013 | 14228/3919 | 1720 | 17 | 147/608 |
+| 1k | before 2 | 13392/3382 | 14028/3895 | 14308/4019 | 14308/3926 | 1720 | 18 | 147/608 |
+| 1k | before 3 | 13388/3382 | 14024/3895 | 14304/4019 | 14304/3926 | 1720 | 17 | 147/608 |
+| 1k | after 1 | 13368/3388 | 14004/3902 | 14168/4034 | 14168/3816 | 1604 | 13 | 147/468 |
+| 10k | before 1 | 13372/3386 | 17644/7535 | 17728/7619 | 16968/6610 | 4400 | 165 | 148/3283 |
+| 10k | before 2 | 13380/3385 | 17652/7535 | 17736/7619 | 16976/6609 | 4404 | 169 | 148/3283 |
+| 10k | before 3 | 13392/3405 | 17664/7554 | 17776/7666 | 17016/6657 | 4428 | 165 | 148/3311 |
+| 10k | after 1 | 13364/3391 | 17500/7404 | 17732/7636 | 16972/6626 | 4408 | 43 | 149/3294 |
+| 100k | before 1 | 13380/3394 | 58844/48735 | 90312/79954 | 80072/69713 | 67500 | 783 | 177/66342 |
+| 100k | before 2 | 13380/3381 | 58620/48499 | 89248/78867 | 79008/68627 | 66432 | 791 | 177/65278 |
+| 100k | before 3 | 13392/3394 | 58640/48519 | 85592/75233 | 75352/64993 | 62764 | 746 | 177/61610 |
+| 100k | after 1 | 13372/3377 | 58268/48150 | 82156/71789 | 71916/61550 | 59348 | 723 | 176/58195 |
+| 100k | after 2 | 13368/3390 | 57956/47855 | 80760/70410 | 70520/60170 | 57960 | 673 | 177/56802 |
+| 100k | after 3 | 13348/3410 | 58904/48843 | 86280/75970 | 76040/65729 | 63496 | 619 | 177/62342 |
+
+The temporary path removal improved baseline-adjusted final 100k PSS by 7.96 and 8.27 MiB in two runs; the third was 0.70 MiB higher. All three after runs still finished 55.5–60.9 MiB above their own initial PSS, so the 10 MiB target is not met. Empty-state PSS rose in steps early in the 20 cycles and was nearly flat across cycles 15–20.
+
+The model owns native filename bytes and a display `QString` per entry. Enumeration publishes 256-entry queued batches. Sort/filter workers keep implicit-shared entry snapshots and index results; obsolete workers and queued callbacks retain their captures until completion, guarded by the existing cancellation and generation checks. Reset swaps the model lists empty. Final empty model-only samples had zero rows, about 0.17 MiB glibc `uordblks`, and 55.5–60.9 MiB `fordblks`. `malloc_info()` showed three arenas in a baseline 100k run, with free `rest` chunks of about 16.1, 17.4, and 31.2 MiB. These are free allocator chunks, not live model rows; internal fragmentation was not separately quantified.
+
+Each old entry built an absolute `QString` path and a `QFileInfo` solely for icon selection. The change uses the existing display name and preserves the `location-home` key by comparing native parent/name bytes once per entry. It removes that per-entry path work without changing filename storage, metadata, sorting, filtering, worker ownership, or cancellation. No allocator trimming or system allocator setting was used.
+
+The full-app comparison used private Weston headless/Pixman and native Wayland. Three before runs passed 59 transitions and 20 100k-to-empty round trips: empty baseline PSS 31.76–31.85 MiB; populated 100k 79.996–84.152 MiB; first return after 30 seconds 64.66–66.36 MiB; final empty after 30 seconds 69.92–74.09 MiB. One after run passed the same 59 transitions: empty baseline 31.05 MiB PSS, populated 74.78 MiB, sampled peak 76.85 MiB, first return after 30 seconds 64.79 MiB, and final empty after 30 seconds 66.83 MiB. The final empty state remained 35.78 MiB over baseline. Three after runs were not collected before the execution cap, so full-app acceptance is not established.
+
+Full-app first-batch/ready latency was 12–13/26–28 ms at 1k and 119–124/199–202 ms at 10k across the three before runs; the single after run measured 8/23 ms and 88/166 ms. At 100k the before runs ranged 448–1,170/574–1,543 ms; after measured 531/655 ms. The after timings are within the before ranges, but one process is insufficient to establish a three-process comparison. Full-app matched before/after memory at 1k and 10k was not recorded. Filtering and alternate sort modes passed functional checks; separate final latency comparisons for those operations were not collected.
+
+An uninstrumented full app measured 0.000% one-core idle CPU over 30 seconds in each of three before runs and the single after run, with validation tracing and heartbeat inactive. Probe heartbeat maxima were 23/40/23 ms before and 23 ms after. Synchronous validation name conversion/hash took at most 10/11/20 ms before and 18 ms after. A 40 ms heartbeat occurred with an 11 ms hash, so hashing does not explain every delay. The earlier 42–54 ms range was not reproduced; QML/model updates and scheduling remain possible causes.
+
+### Phase 0.2.6 validation and blockers
+
+- Debug CTest: pass, 2/2. Release CTest: pass, 2/2. ASan/UBSan with `ASAN_OPTIONS=detect_leaks=1`: pass, 2/2.
+- The after full-app run passed model/QML counts, content hashes, history, sorting/filtering, monitoring, cancellation, shutdown during active 100k work, and 20 repeated 100k-to-empty round trips. Model-only completed three fresh 100k runs.
+- The 10 MiB recovery objective is unmet in both benchmarks. The final 1k and 10k model comparisons have one after process each; the full-app after comparison has one process and lacks matched before/after small-directory memory. These sample counts do not meet the requested three-process comparisons.
+- ASan/UBSan detected no CTest leaks. Compact storage, generation-scoped resources, and page-backed storage were not attempted; current measurements do not establish that they would return pages naturally. TSan and physical GPU checks remain assigned to later phases. Phase 0.2.7 was not started.

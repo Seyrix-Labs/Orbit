@@ -41,11 +41,9 @@ QString displayName(const QByteArray &bytes) {
 QByteArray nativeChildPath(const QByteArray &parent, const QByteArray &name) {
     return parent + (parent.endsWith('/') ? QByteArray() : QByteArray("/")) + name;
 }
-QString iconFor(const QString &path, const QString &name, bool dir, bool symlink, bool broken) {
+QString iconFor(const QString &name, bool dir, bool symlink, bool broken, bool home) {
     if (broken) return QStringLiteral("symlink-broken");
-    const QString base = QFileInfo(path).fileName().toLower();
-    if (path == QDir::homePath()) return QStringLiteral("location-home");
-    if (path == QLatin1String("/")) return QStringLiteral("location-root");
+    if (home) return QStringLiteral("location-home");
     static const QHash<QString,QString> folderIcons{{"downloads","folder-downloads"},{"documents","folder-documents"},
         {"pictures","folder-pictures"},{"photos","folder-pictures"},{"music","folder-music"},{"videos","folder-videos"}};
     static const QHash<QString,QString> exactIcons{{"readme","file-readme"},{"license","file-license"},{"makefile","file-code"}};
@@ -53,6 +51,7 @@ QString iconFor(const QString &path, const QString &name, bool dir, bool symlink
         {"txt","file-text"},{"md","file-text"},{"pdf","file-pdf"},{"mp3","file-audio"},{"flac","file-audio"},
         {"mp4","file-video"},{"mkv","file-video"},{"zip","file-archive"},{"gz","file-archive"},{"tar","file-archive"}};
     if (dir) {
+        const QString base = name.toLower();
         if (folderIcons.contains(base)) return folderIcons.value(base);
         return symlink ? QStringLiteral("folder-symlink") : QStringLiteral("folder");
     }
@@ -127,6 +126,10 @@ void DirectoryModel::request(const QString &input,int action,const QByteArray &n
     traceNavigation("worker-scheduled", generation, targetNative, false);
     m_pool.start(QRunnable::create([self,cancel,candidate,generation,action,targetNative]{
         traceNavigation("worker-started", generation, targetNative, cancel->load());
+        const QByteArray homePath=QFile::encodeName(QDir::homePath());
+        const qsizetype homeSlash=homePath.lastIndexOf('/');
+        const QByteArray homeParent=homeSlash==0?QByteArray("/"):homePath.left(homeSlash);
+        const QByteArray homeName=homePath.mid(homeSlash+1);
         QList<Entry> result; QString error;
         DIR *dir=opendir(targetNative.constData());
         if(!dir) error=QString::fromLocal8Bit(strerror(errno));
@@ -138,11 +141,11 @@ void DirectoryModel::request(const QString &input,int action,const QByteArray &n
                 struct stat ls{}; const int dfd=dirfd(dir); if(fstatat(dfd,name.constData(),&ls,AT_SYMLINK_NOFOLLOW)!=0)continue;
                 struct stat st=ls; const bool link=S_ISLNK(ls.st_mode); bool broken=false;
                 if(link&&fstatat(dfd,name.constData(),&st,0)!=0){broken=true;st=ls;}
-                Entry e; e.nativeName=name;e.name=displayName(name);const QString path=QDir(candidate).absoluteFilePath(e.name);
+                Entry e; e.nativeName=name;e.name=displayName(name);
                 e.symlink=link;e.broken=broken;e.directory=S_ISDIR(st.st_mode);e.file=S_ISREG(st.st_mode);e.special=!e.directory&&!e.file&&!link;
                 e.readable=(st.st_mode&S_IRUSR)||(st.st_mode&S_IRGRP)||(st.st_mode&S_IROTH);e.writable=(st.st_mode&S_IWUSR)||(st.st_mode&S_IWGRP)||(st.st_mode&S_IWOTH);e.executable=(st.st_mode&S_IXUSR)||(st.st_mode&S_IXGRP)||(st.st_mode&S_IXOTH);
                 e.hidden=name.startsWith('.');e.size=static_cast<qint64>(st.st_size);e.modified=QDateTime::fromSecsSinceEpoch(st.st_mtime);
-                e.icon=iconFor(path,e.name,e.directory,link,broken);result.append(std::move(e)); errno=0;
+                e.icon=iconFor(e.name,e.directory,link,broken,targetNative==homeParent&&name==homeName);result.append(std::move(e)); errno=0;
             }
             if(errno && error.isEmpty())error=QString::fromLocal8Bit(strerror(errno));
             closedir(dir);

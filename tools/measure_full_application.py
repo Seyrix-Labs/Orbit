@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import selectors
+import select
 import shutil
 import subprocess
 import tempfile
@@ -17,9 +18,13 @@ def memory(pid: int) -> tuple[int, int]:
     values = {}
     for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
         key, _, rest = line.partition(":")
-        if key in {"Rss", "Pss"}:
+        if key in {"Rss", "Pss", "Pss_Anon", "Pss_File"}:
             values[key] = int(rest.split()[0])
-    return values["Rss"], values["Pss"]
+    return values
+
+
+def memory_snapshot(pid: int) -> dict:
+    return {**memory(pid), "Threads": threads(pid)}
 
 
 def threads(pid: int) -> int:
@@ -54,6 +59,7 @@ class Probe:
         self.traces: list[str] = []
         self.cursor = 0
         self.peak_rss, self.peak_pss = 0, 0
+        self.peak_anon = 0
         self.last_sample = 0.0
 
     def next_event(self, timeout: float = 30) -> dict:
@@ -62,8 +68,10 @@ class Probe:
             now = time.monotonic()
             if now - self.last_sample >= .05:
                 try:
-                    rss, pss = memory(self.process.pid)
-                    self.peak_rss, self.peak_pss = max(self.peak_rss, rss), max(self.peak_pss, pss)
+                    sample = memory(self.process.pid)
+                    self.peak_rss = max(self.peak_rss, sample["Rss"])
+                    self.peak_pss = max(self.peak_pss, sample["Pss"])
+                    self.peak_anon = max(self.peak_anon, sample["Pss_Anon"])
                 except (FileNotFoundError, ProcessLookupError):
                     pass
                 self.last_sample = now
@@ -144,11 +152,51 @@ def make_fixtures(root: Path) -> dict[int, Path]:
     return fixtures
 
 
+def allocator(event: dict) -> dict:
+    return {key: event[key] for key in ("allocatorAllocatedKiB", "allocatorFreeKiB", "allocatorArenaKiB")}
+
+
+def measure_uninstrumented_idle(executable: Path, env: dict[str, str], seconds: int) -> dict:
+    process = subprocess.Popen([str(executable)], env=env, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, bufsize=0)
+    assert process.stderr
+    try:
+        deadline = time.monotonic() + 30
+        reached_ready = False
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([process.stderr], [], [], max(0, deadline - time.monotonic()))
+            if not ready:
+                break
+            if process.stderr.readline().strip() == b"ORBIT_READY":
+                reached_ready = True
+                break
+        if not reached_ready:
+            raise RuntimeError("uninstrumented Orbit did not reach ORBIT_READY")
+        time.sleep(3)
+        before_mem = memory_snapshot(process.pid)
+        before_cpu = cpu_ticks(process.pid)
+        time.sleep(seconds)
+        elapsed_cpu = cpu_ticks(process.pid) - before_cpu
+        after_mem = memory_snapshot(process.pid)
+        return {"seconds": seconds,
+                "cpu_percent_one_core": elapsed_cpu / os.sysconf("SC_CLK_TCK") / seconds * 100,
+                "initial_memory_kib": before_mem, "final_memory_kib": after_mem,
+                "threads": threads(process.pid), "validation_trace": False, "heartbeat": False}
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("--fixtures", type=Path, required=True)
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--idle-seconds", type=int, default=30)
     args = parser.parse_args()
     executable = args.executable.resolve()
     fixtures = make_fixtures(args.fixtures.resolve())
@@ -178,7 +226,12 @@ def main() -> None:
                 result = {"run": trial, "startup_ready_ms": startup["ms"],
                           "warm_process_to_model_ready_ms": (time.monotonic() - probe.started) * 1000,
                           "steps": [], "transitions": 0}
-                result["initial_rss_pss_kib"] = memory(probe.process.pid)
+                probe.navigate(fixtures[0], 0)
+                time.sleep(30)
+                result["empty_baseline_memory_kib"] = memory_snapshot(probe.process.pid)
+                result["empty_baseline_allocator_kib"] = allocator(probe.events[-1])
+                result["initial_memory_kib"] = memory_snapshot(probe.process.pid)
+                result["initial_allocator_kib"] = allocator(startup)
                 result["threads"] = threads(probe.process.pid)
                 before = cpu_ticks(probe.process.pid)
                 time.sleep(3)
@@ -186,15 +239,35 @@ def main() -> None:
                                                         os.sysconf("SC_CLK_TCK") * 100)
                 result["heartbeat_max_delay_ms"] = startup["heartbeatMaxDelayMs"]
                 # Empty through 100k, including three large-directory round trips.
-                sequence = [0, 1, 1000, 10000, 100000, 0, 100000, 0, 100000, 0,
+                sequence = [0, 1, 1000, 10000, 100000, *([0, 100000] * 20), 0,
                             1000, 0, 10000, 1000]
+                result["recovered_100k_round_trips"] = []
+                result["populated_memory_by_size"] = {}
+                result["recovered_memory_by_size"] = {}
                 for count in sequence:
                     first_ms, ready_ms = probe.navigate(fixtures[count], count)
                     result["steps"].append({"entries": count, "first_batch_ms": first_ms if count else None,
                                             "ready_ms": ready_ms})
                     result["transitions"] += 1
-                    if count == 100000:
-                        result["populated_rss_pss_kib"] = memory(probe.process.pid)
+                    if count in {1000, 10000, 100000}:
+                        snapshot = {"memory_kib": memory_snapshot(probe.process.pid),
+                                    "allocator_kib": allocator(probe.events[-1])}
+                        result["populated_memory_by_size"].setdefault(str(count), []).append(snapshot)
+                        if count == 100000 and len(result["populated_memory_by_size"][str(count)]) == 1:
+                            result["populated_memory_kib"] = snapshot["memory_kib"]
+                            result["populated_allocator_kib"] = snapshot["allocator_kib"]
+                    elif count == 0 and len(result["steps"]) > 1:
+                        previous_count = result["steps"][-2]["entries"]
+                        if previous_count in {1000, 10000, 100000}:
+                            first_return = previous_count == 100000 and not result["recovered_100k_round_trips"]
+                            if first_return:
+                                time.sleep(30)
+                            snapshot = {"settle_seconds": 30 if first_return else 0,
+                                        "memory_kib": memory_snapshot(probe.process.pid),
+                                        "allocator_kib": allocator(probe.events[-1])}
+                            result["recovered_memory_by_size"].setdefault(str(previous_count), []).append(snapshot)
+                        if previous_count == 100000:
+                            result["recovered_100k_round_trips"].append(snapshot)
                 # Parent, back and forward history through the populated QML scene.
                 probe.command("PARENT")
                 parent = probe.wait(lambda e: e["state"] == "ready" and e["rows"] == 5)
@@ -253,11 +326,13 @@ def main() -> None:
                 result["transitions"] += 1
                 probe.navigate(fixtures[0], 0)
                 result["transitions"] += 1
+                time.sleep(30)
                 result["heartbeat_max_delay_ms"] = probe.events[-1]["heartbeatMaxDelayMs"]
-                result["memory_kib"] = {"empty_rss": memory(probe.process.pid)[0],
-                                         "empty_pss": memory(probe.process.pid)[1],
+                result["final_empty_settle_seconds"] = 30
+                result["memory_kib"] = {**memory_snapshot(probe.process.pid),
                                          "sampled_peak_rss": probe.peak_rss,
-                                         "sampled_peak_pss": probe.peak_pss}
+                                         "sampled_peak_pss": probe.peak_pss,
+                                         "sampled_peak_anonymous_pss": probe.peak_anon}
                 if result["transitions"] < 20:
                     raise AssertionError(f"only {result['transitions']} transitions")
                 stages = {line.split("stage=", 1)[1].split()[0] for line in probe.traces}
@@ -266,7 +341,10 @@ def main() -> None:
                 if not required.issubset(stages):
                     raise AssertionError(f"navigation trace missing stages: {required - stages}")
                 result["trace_stages"] = sorted(stages)
+                result["validation_hash_max_ms"] = max(e.get("validationHashMs", 0) for e in probe.events)
                 print(json.dumps(result, sort_keys=True), flush=True)
+                print(json.dumps({"run": trial, "uninstrumented_idle": measure_uninstrumented_idle(
+                    executable, env, args.idle_seconds)}, sort_keys=True), flush=True)
             finally:
                 if probe.process.poll() is None:
                     probe.process.stdin.write(b"QUIT\n")

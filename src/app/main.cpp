@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <QDebug>
 #include <cstdio>
+#include <malloc.h>
 #include <unistd.h>
 
 int main(int argc, char *argv[]) {
@@ -49,6 +50,8 @@ int main(int argc, char *argv[]) {
         auto firstBatch = std::make_shared<bool>(true);
         auto report = std::make_shared<std::function<void(const char *)>>([&, root, clock, maxDelay](const char *event) {
             QByteArray names;
+            QElapsedTimer hashTimer;
+            hashTimer.start();
             if ((qstrcmp(event, "state") == 0 && directoryModel.state() == QLatin1String("ready")) ||
                 qstrcmp(event, "model-reset") == 0) {
                 for (int row = 0; row < directoryModel.rowCount(); ++row) {
@@ -67,7 +70,12 @@ int main(int argc, char *argv[]) {
                               {QStringLiteral("nameHash"), names.isEmpty() && directoryModel.rowCount() != 0
                                   ? QString() : QString::fromLatin1(QCryptographicHash::hash(names, QCryptographicHash::Sha256).toHex())},
                               {QStringLiteral("heartbeatMaxDelayMs"), *maxDelay},
+                              {QStringLiteral("validationHashMs"), hashTimer.elapsed()},
                               {QStringLiteral("error"), directoryModel.errorString()}};
+            const auto allocator = mallinfo2();
+            value.insert(QStringLiteral("allocatorAllocatedKiB"), static_cast<qint64>(allocator.uordblks / 1024));
+            value.insert(QStringLiteral("allocatorFreeKiB"), static_cast<qint64>(allocator.fordblks / 1024));
+            value.insert(QStringLiteral("allocatorArenaKiB"), static_cast<qint64>(allocator.arena / 1024));
             QTextStream out(stderr);
             out << "ORBIT_PROBE " << QJsonDocument(value).toJson(QJsonDocument::Compact) << Qt::endl;
         });
