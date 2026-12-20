@@ -26,4 +26,20 @@ Targets are provisional: PSS at most 40 MiB, idle CPU at most 0.1%, warm startup
 | Executable | 153,952 bytes | — |
 | `ldd` resolved shared libraries | 78, including transitive dependencies | — |
 
-The first launch was not measured with a cleared OS cache. This is an offscreen baseline, not a native Wayland/GPU rendering measurement. Qt's offscreen QPA plugin was used; Qt Quick did not report a scene graph renderer in this Release build. Native Wayland launch, the actual compositor renderer, 144 Hz pacing, and hardware GPU behavior remain unverified because no isolated compositor is installed and the shared desktop is outside the permitted test surface. The Wayland QPA plugin is installed. No hardware limitation was inferred from these offscreen results.
+The first launch was not measured with a cleared OS cache. This remains an offscreen baseline, not a native Wayland/GPU rendering measurement. Qt's offscreen QPA plugin was used; Qt Quick did not report a scene graph renderer in this Release build. No hardware limitation was inferred from these offscreen results.
+
+## Native Wayland headless validation
+
+**Date:** 2026-12-20. **Build:** Release, GCC 16.2, Qt 6.12.1, x86_64 Linux, Intel Core i9-9880H. **Compositor:** Weston 15.0.1 headless backend, private `orbit-validation` socket, 1024×768 virtual output, Pixman renderer. **Qt platform:** native Wayland QPA with `DISPLAY` unset for the smoke check; XWayland was not used. **Qt Quick graphics API:** OpenGL, reported by `QQuickWindow::rendererInterface()`. The Wayland EGL trace identified Mesa `swrast`, and submitted buffers used `wl_shm`; this run therefore used software rasterization. The headless compositor also used software rendering.
+
+| Measurement | Result | Provisional target |
+|---|---:|---:|
+| First process launch | 80.4 ms | — |
+| Five warm launches | 81.9, 86.0, 81.5, 80.2, 82.4 ms | ≤200 ms |
+| Idle RSS | 194.73 MiB | — |
+| Idle PSS | 131.84 MiB | ≤40 MiB |
+| Idle CPU (10 s sample) | 0.000% of one core | ≤0.1% |
+| Executable size | 153,952 bytes | — |
+| `ldd` resolved shared libraries | 78, including transitive dependencies | — |
+
+Orbit's native smoke test exited successfully after creating and destroying its Wayland surface. A normal event-loop run was configured by the compositor and committed rendered SHM buffers. The performance script ends each measured process with SIGTERM. These headless measurements validate native Wayland protocol and software rendering only; they do not establish physical GPU acceleration, a physical display refresh rate, or 144 Hz frame pacing. The Weston virtual output advertises 60 Hz, which is not a physical display measurement.
