@@ -542,3 +542,21 @@ Qt source, build output, installed libraries, and detailed configure/build/test 
 Qt Gui is in the already downloaded Qt Base source. Qt Quick, QML, and Quick Controls are in Qt Declarative; Qt Shader Tools and Qt Wayland are separate small source archives. Qt's official archive lists Qt Declarative at 39,178,196 bytes (37 MiB), Qt Shader Tools at 1,244,764 bytes, and Qt Wayland at 908,124 bytes ([Declarative](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtdeclarative-everywhere-src-6.12.1.tar.xz.mirrorlist), [Shader Tools](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtshadertools-everywhere-src-6.12.1.tar.xz.mirrorlist), [Wayland](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtwayland-everywhere-src-6.12.1.tar.xz.mirrorlist)). The source downloads total about 41.3 MB (39.4 MiB); expanded sources and instrumented build artifacts are substantially larger.
 
 On this host, extending the same Clang 23/TSan build at four jobs is feasible. Estimate 45–90 minutes of additional compilation, 4–8 GiB additional temporary storage, and 300–600 MiB of additional installed Qt modules. Wayland client/server, protocol, xkbcommon, DRM, and EGL pkg-config dependencies are present; the exact Qt configure feature probes still need to run. These figures are planning estimates, not measured results. No graphical modules were downloaded or built. Explicit approval is required before continuing to them.
+
+## Phase 0.2.7.2 graphical concurrency validation — BLOCKED
+
+**Date:** 2026-12-21. **Baseline:** `08e1d73ef7a8366768b4a2157a3d1844f64712cd`. The worktree was clean at start. The user authorized downloads from the official Qt archive. `tools/prepare_tsan_qt_graphics_sources.py` stages each missing archive beside the existing Qt Base source and verifies SHA-256 against Qt's official Metalink metadata. All three sources verified:
+
+| Source | Bytes | SHA-256 |
+|---|---:|---|
+| Qt Declarative 6.12.1 | 39,178,196 | `91853e52d7ba958bfd85ea46b5efcf4a3b28b02e7bcd0e7c97a7b797ed6d1ecc` |
+| Qt Shader Tools 6.12.1 | 1,244,764 | `f8c5b9c91eca0927198918c537d1b4d515f96dc9a3b178a88a1ff1d2f85c7877` |
+| Qt Wayland 6.12.1 | 908,124 | `226cafcfd3b8c009f178d157d0772f902f6ee693ee39d219aba50eef0473c143` |
+
+The prior 15 TSan controls passed again (three repetitions each of deliberate race, synchronized access, QWaitCondition, QThreadPool, and queued QObject delivery). The existing instrumented filesystem CTest passed 1/1 in 222.89 seconds with no TSan report. This preserves the Phase 0.2.7.1 filesystem acceptance result.
+
+Qt Base was reconfigured in the isolated build tree with Clang 23.1.5, Debug, and `-sanitize thread`, enabling Gui. Four-job compilation was started as requested. The CPU reached 99°C with thermal throttling; after stopping and cooling, two jobs reached 98°C with throttling, and one job reached 94°C. Each build was interrupted cleanly. No system graphics, thermal, or power settings were changed. Ninja progress is resumable at 181/513 steps in `build/tsan-qt/build`; the installed Core and Test prefix remains intact and the graphical libraries are not installed. No compiler processes remain.
+
+The aggregate isolated environment currently occupies 1,529,310,545 bytes (1.42 GiB) against the 10 GiB cap; free filesystem space is 668,033,843,200 bytes. The build tree's largest measured temperature was 99°C. No GUI/Quick/Wayland Orbit executable was built, and loaded graphical Qt libraries/plugins/QML modules were not verified. The repeated filesystem result above is the only current acceptance result. Threaded rendering coverage, native Wayland TSan startup/shutdown, the graphical repetition matrix, full instrumented application CTest, and the requested Orbit concurrency workload matrix remain outstanding. No Orbit defect was confirmed; no suppressions were added; no production code changed. Debug, Release, ASan/UBSan, and native Wayland regression were not rerun because production code did not change.
+
+**Acceptance: BLOCKED, not PASS.** Sustained compilation cannot continue safely under current host thermal behavior, even at one job. Preserve this build directory for resumption under conditions that do not cause thermal throttling. Phase 0.2.8 was not started.
