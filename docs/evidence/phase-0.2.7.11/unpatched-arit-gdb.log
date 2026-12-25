@@ -1,0 +1,23 @@
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/libthread_db.so.1".
+lp_test_arit: /home/quake/Projects/Orbit/build/phase0277/src/llvm-project-23.1.7/llvm/include/llvm/ADT/APInt.h:121: llvm::APInt::APInt(unsigned int, uint64_t, bool, bool): Assertion `llvm::isIntN(BitWidth, val) && "Value is not an N-bit signed value"' failed.
+
+Program received signal SIGABRT, Aborted.
+0x00007f580489a2fc in ?? () from /usr/lib/libc.so.6
+
+Thread 1 (Thread 0x7f5806705080 (LWP 59307) "lp_test_arit"):
+#0  0x00007f580489a2fc in ?? () from /usr/lib/libc.so.6
+#1  0x00007f580483e5d0 in raise () from /usr/lib/libc.so.6
+#2  0x00007f5804825685 in abort () from /usr/lib/libc.so.6
+#3  0x00007f5804826704 in ?? () from /usr/lib/libc.so.6
+#4  0x00007f58048361f2 in __assert_fail () from /usr/lib/libc.so.6
+#5  0x000055af6ff67de6 in llvm::APInt::APInt(unsigned int, unsigned long, bool, bool) ()
+#6  0x000055af73677795 in llvm::ConstantInt::get(llvm::IntegerType*, unsigned long, bool, bool) ()
+#7  0x000055af736b2096 in LLVMConstInt ()
+#8  0x000055af6f3d819e in lp_build_const_int_vec (gallivm=<optimized out>, type=type@entry=..., val=val@entry=2147483648) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_const.c:352
+#9  0x000055af6f3d19f3 in lp_build_sgn (bld=0x7ffd19e24bf8, a=0x721c00000090) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_arit.c:1617
+#10 0x000055af6f3b6d8a in build_unary_test_func (gallivm=0x723000000000, length=1, test_name=0x7ffd19e24c40 "sgn.v1", test=<optimized out>) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_arit.c:372
+#11 test_unary (verbose=0, length=1, fp=<optimized out>, test=<optimized out>) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_arit.c:443
+#12 test_all (verbose=verbose@entry=0, fp=<optimized out>) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_arit.c:536
+#13 0x000055af6f3b7604 in test_some (verbose=verbose@entry=0, fp=fp@entry=0x0, n=n@entry=1000) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_arit.c:554
+#14 0x000055af6f3b87c6 in main (argc=1, argv=0x7ffd19e24ea8) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_main.c:411

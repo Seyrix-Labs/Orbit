@@ -397,3 +397,36 @@ The separate ignored Mesa test build used the same patched Mesa 25.3.3 source, C
 - Phase 0.2.8 and upstream patch submission were not started.
 
 The build-tests=false execution gap is now covered by an enabled, separate test build and recorded results. The three assertion failures remain open for a future, separately scoped Mesa or LLVM investigation. No Orbit production source, host library, rendering setting, or sanitizer suppression changed. The Mesa DSO used for acceptance was not replaced by the test build.
+
+## Phase 0.2.7.11 Mesa dependency regression isolation
+
+**Baseline** `e3171a0`. The two phase patches introduce no observed regression in the six selected llvmpipe tests. Three failures reproduce on pristine Mesa 25.3.3 with the same assertions and call paths. They remain dependency failures.
+
+### Method and configuration
+
+Reused `build/phase0279/build/mesa-tests` and its existing Meson configuration. Clang 23.1.7, LLVM 23.1.7 Release with assertions ON, X86 target, LLVM compiled with `-fsanitize=thread -fno-omit-frame-pointer`, and static LLVM linkage were unchanged. Mesa used debugoptimized, TSan, shared-libsan, llvmpipe, swrast Vulkan, Wayland, EGL enabled, GLX and GBM disabled, RTTI disabled and tests enabled. The retained `meson-private/cmd_line.txt`, `meson-logs/meson-log.txt` and LLVM `CMakeCache.txt` contain the full settings.
+
+The source trees differ only in the three patched files (`lp_rast.c`, `lp_fence.c`, `os_misc.c`) plus a backup file. After running the patched binaries, the three source files were temporarily replaced with their pristine counterparts. Ninja rebuilt three objects, two archives and relinked the six tests. All other objects and the LLVM libraries were reused. The patched files were restored and the same targets rebuilt. The accepted runtime DSO and previous graphics evidence were untouched. The thermal guard peaked at 49.250°C.
+
+### Matched results
+
+| Test | Patched | Pristine | Matching failure path |
+| --- | --- | --- | --- |
+| arit | SIGABRT | SIGABRT | APInt.h:121 signed range, `lp_build_const_int_vec` (2147483648) |
+| blend | PASS | PASS | |
+| conv | SIGABRT | SIGABRT | APInt.h:128 unsigned range, `lp_build_const_elem` (-128) |
+| format | SIGABRT | SIGABRT | APInt.h:128 unsigned range, `lp_build_const_int32` (-1) |
+| lookup_multiple | PASS | PASS | |
+| printf | PASS | PASS | |
+
+Both configurations used `TSAN_OPTIONS=halt_on_error=0:exitcode=66`. No TSan report appeared. GDB confirmed matching LLVMConstInt → ConstantInt::get → APInt assertion stacks and corresponding Mesa callers. [Results and six backtraces](evidence/phase-0.2.7.11/) retain the evidence. Raw process logs and build logs remain under `build/phase02711/`. The source path in both stacks is the same reused build path.
+
+### Upstream review
+
+LLVM's [ConstantInt change](https://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20260105/1811387.html) disabled implicit truncation by default. LLVM 23's `LLVMConstInt` calls `ConstantInt::get` without requesting truncation. Mesa 25.3.3 passes values outside the selected width in these paths. The retained Mesa 26.3.3 release archive contains `lp_build_const_int_trunc`, which masks values to the destination width, and uses it in all three implicated helpers. This is an existing upstream correction candidate. Its archive SHA-256 is `36d5dd6f96244ceb3ab27e93cd20da63c8c57800151d032955d4d7adc81df025`. It was reviewed in source only and was not built or applied.
+
+Mesa 25.3.3's Meson LLVM minimum on this llvmpipe configuration is 8.0.0. That minimum does not establish compatibility with every later LLVM. An older LLVM predating the truncation change is a candidate for a separately validated configuration. No alternate LLVM build was tested here. Disabling assertions would conceal the failure and is outside scope.
+
+### Acceptance recommendation
+
+Accept the two Mesa patches for the scoped Phase 0.2.7 graphics validation on the strength of the preserved raw Vulkan, Wayland and Orbit evidence and this matched comparison. Record the llvmpipe suite as **3 passed, 3 failed** in both configurations. If acceptance requires a fully green dependency suite, that gate remains **blocked** pending a separately validated upstream version or supported LLVM combination. No production rendering change, host library modification or upstream submission was made. Phase 0.2.8 has not started.

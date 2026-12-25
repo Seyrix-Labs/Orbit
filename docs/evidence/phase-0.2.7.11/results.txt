@@ -1,0 +1,12 @@
+patched arit 134
+patched blend 0
+patched conv 134
+patched format 134
+patched lookup_multiple 0
+patched printf 0
+unpatched arit 134
+unpatched blend 0
+unpatched conv 134
+unpatched format 134
+unpatched lookup_multiple 0
+unpatched printf 0

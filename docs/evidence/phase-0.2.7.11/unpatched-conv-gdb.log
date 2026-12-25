@@ -1,0 +1,23 @@
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/libthread_db.so.1".
+lp_test_conv: /home/quake/Projects/Orbit/build/phase0277/src/llvm-project-23.1.7/llvm/include/llvm/ADT/APInt.h:128: llvm::APInt::APInt(unsigned int, uint64_t, bool, bool): Assertion `llvm::isUIntN(BitWidth, val) && "Value is not an N-bit unsigned value"' failed.
+
+Program received signal SIGABRT, Aborted.
+0x00007ff711c9a2fc in ?? () from /usr/lib/libc.so.6
+
+Thread 1 (Thread 0x7ff7138cc080 (LWP 59322) "lp_test_conv"):
+#0  0x00007ff711c9a2fc in ?? () from /usr/lib/libc.so.6
+#1  0x00007ff711c3e5d0 in raise () from /usr/lib/libc.so.6
+#2  0x00007ff711c25685 in abort () from /usr/lib/libc.so.6
+#3  0x00007ff711c26704 in ?? () from /usr/lib/libc.so.6
+#4  0x00007ff711c361f2 in __assert_fail () from /usr/lib/libc.so.6
+#5  0x000055cbe9ddb3cc in llvm::APInt::APInt(unsigned int, unsigned long, bool, bool) ()
+#6  0x000055cbed4eaca5 in llvm::ConstantInt::get(llvm::IntegerType*, unsigned long, bool, bool) ()
+#7  0x000055cbed5255a6 in LLVMConstInt ()
+#8  0x000055cbe923e1af in lp_build_const_elem (gallivm=<optimized out>, type=..., val=val@entry=-128) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_const.c:316
+#9  0x000055cbe923e57e in lp_build_const_vec (gallivm=gallivm@entry=0x723000000000, type=type@entry=..., val=-128) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_const.c:334
+#10 0x000055cbe9240b1b in lp_build_conv (gallivm=gallivm@entry=0x723000000000, src_type=src_type@entry=..., dst_type=dst_type@entry=..., src=src@entry=0x7ffd4fb11f40, num_srcs=num_srcs@entry=1, dst=dst@entry=0x7ffd4fb1af40, num_dsts=1) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_conv.c:837
+#11 0x000055cbe9226e0f in add_conv_test (gallivm=0x723000000000, src_type=..., num_srcs=1, dst_type=..., num_dsts=1) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_conv.c:137
+#12 test_one (verbose=verbose@entry=0, fp=fp@entry=0x0, src_type=..., dst_type=...) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_conv.c:228
+#13 0x000055cbe922774b in test_some (verbose=verbose@entry=0, fp=fp@entry=0x0, n=n@entry=1000) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_conv.c:444
+#14 0x000055cbe9228886 in main (argc=1, argv=0x7ffd4fb1c2b8) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_main.c:411

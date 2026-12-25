@@ -1,0 +1,31 @@
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/libthread_db.so.1".
+Testing PIPE_FORMAT_R32_FLOAT (float) ...
+Testing PIPE_FORMAT_R32_FLOAT (unorm8) ...
+Testing PIPE_FORMAT_R32G32_FLOAT (float) ...
+Testing PIPE_FORMAT_R32G32_FLOAT (unorm8) ...
+Testing PIPE_FORMAT_R32G32B32_FLOAT (float) ...
+Testing PIPE_FORMAT_R32G32B32_FLOAT (unorm8) ...
+Testing PIPE_FORMAT_R32G32B32A32_FLOAT (float) ...
+lp_test_format: /home/quake/Projects/Orbit/build/phase0277/src/llvm-project-23.1.7/llvm/include/llvm/ADT/APInt.h:128: llvm::APInt::APInt(unsigned int, uint64_t, bool, bool): Assertion `llvm::isUIntN(BitWidth, val) && "Value is not an N-bit unsigned value"' failed.
+
+Program received signal SIGABRT, Aborted.
+0x00007f20a349a2fc in ?? () from /usr/lib/libc.so.6
+
+Thread 1 (Thread 0x7f20a512a080 (LWP 59160) "lp_test_format"):
+#0  0x00007f20a349a2fc in ?? () from /usr/lib/libc.so.6
+#1  0x00007f20a343e5d0 in raise () from /usr/lib/libc.so.6
+#2  0x00007f20a3425685 in abort () from /usr/lib/libc.so.6
+#3  0x00007f20a3426704 in ?? () from /usr/lib/libc.so.6
+#4  0x00007f20a34361f2 in __assert_fail () from /usr/lib/libc.so.6
+#5  0x000055fd0eff5eec in llvm::APInt::APInt(unsigned int, unsigned long, bool, bool) ()
+#6  0x000055fd127057c5 in llvm::ConstantInt::get(llvm::IntegerType*, unsigned long, bool, bool) ()
+#7  0x000055fd127400c6 in LLVMConstInt ()
+#8  0x000055fd0e44b9e1 in lp_build_const_int32 (gallivm=0x723000000000, i=-1) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_const.h:128
+#9  lp_build_unpack_arith_rgba_aos (gallivm=0x723000000000, desc=0x55fd14459e40 <util_format_descriptions+2000>, packed=0x722c00000250) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c:283
+#10 lp_build_fetch_rgba_aos (gallivm=gallivm@entry=0x723000000000, format_desc=0x55fd14459e40 <util_format_descriptions+2000>, type=..., aligned=<optimized out>, base_ptr=base_ptr@entry=0x7234000001c8, offset=0x720c00002820, i=0x7234000001f0, j=0x723400000218, cache=0x0) at ../../src/mesa-25.3.3-patched/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c:645
+#11 0x000055fd0e36126b in add_fetch_rgba_test (gallivm=gallivm@entry=0x723000000000, verbose=<optimized out>, desc=<optimized out>, desc@entry=0x55fd14459e40 <util_format_descriptions+2000>, type=..., type@entry=..., use_cache=<optimized out>, name=name@entry=0x7ffc4d3dfc40 "fetch_r32_unorm_float") at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_format.c:125
+#12 0x000055fd0e35ff4a in test_format_float (fp=0x0, desc=0x55fd14459e40 <util_format_descriptions+2000>, use_cache=0, verbose=<optimized out>) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_format.c:158
+#13 test_one (fp=0x0, format_desc=0x55fd14459e40 <util_format_descriptions+2000>, use_cache=0, verbose=<optimized out>) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_format.c:350
+#14 test_all (verbose=<optimized out>, fp=fp@entry=0x0) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_format.c:402
+#15 0x000055fd0e360fe6 in test_some (verbose=verbose@entry=0, fp=fp@entry=0x0, n=n@entry=1000) at ../../src/mesa-25.3.3-patched/src/gallium/drivers/llvmpipe/lp_test_format.c:417
