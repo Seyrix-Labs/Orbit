@@ -336,7 +336,7 @@ The separate Mesa build used eight jobs. The thermal guard reported a 57.75°C p
 
 The small patch is a plausible upstream candidate after its validation is complete. It is not suitable for submission now because the TSan shutdown SEGV remains unexplained, the ten-run acceptance gate failed, the dynamic fence reference balance is unverified, and the Mesa test suite was not run. Mesa's current guidance calls for testing, a GitLab merge request, contributor-authored communication, and disclosure of AI involvement where applicable. A future submission would need those steps and an upstream review. See the [Mesa submitting patches guidance](https://docs.mesa3d.org/submittingpatches.html).
 
-## Phase 0.2.7.10 Vulkan shutdown crash isolation — validation in progress
+## Phase 0.2.7.10 Vulkan shutdown crash isolation — acceptance closeout
 
 **Baseline** `b3df0ec9f17e68a566808f506f32941c0c416620`. This phase reuses the preserved TSan Mesa 25.3.3 trees and raw Vulkan draw control. No Orbit production source, system library, rendering setting, Qt source, or sanitizer suppression was changed. Full GDB transcripts, loader traces, and control logs are preserved in ignored `build/phase0279/logs/`.
 
@@ -362,10 +362,38 @@ The scene-recycling path uses `scene->mutex` while releasing the scene-owned fen
 
 Temporary reference tracing in the isolated build confirmed balanced per-fence create, add, drop, and destroy events for one and 64 draws. The one-draw control recorded two fences with 2 creates, 60 adds, 62 drops, and 2 destroys. The 64-draw control recorded 128 fences with 128 creates, 3336 adds, 3464 drops, and 128 destroys. Every fence ID had one create and one destroy, with `creates + adds = drops`. Explicit image readback passed in both cases with corner pixel `13,38,76,255` and center pixel `64,128,191,255`.
 
-The patched TSan readback controls completed one and 64 submissions with zero reports. The unpatched one- and 64-submission controls still report the fence race, `mtx_destroy`, `cnd_destroy`, and shutdown SEGV. Patched and unpatched no-submission create/destroy controls complete cleanly. The uninstrumented system-lavapipe raw draw control also completes 64 submissions. No Mesa unit tests are present in the preserved build because `build-tests=false` and Meson reports zero configured tests. Enabling them would require a separate build configuration and has not been done.
+The patched TSan readback controls completed one and 64 submissions with zero reports. The unpatched one- and 64-submission controls still report the fence race, `mtx_destroy`, `cnd_destroy`, and shutdown SEGV. Patched and unpatched no-submission create/destroy controls complete cleanly. The uninstrumented system-lavapipe raw draw control also completes 64 submissions. The preserved Mesa runtime build keeps `build-tests=false`. A separate test build was later configured with tests enabled and its llvmpipe suite is recorded below.
 
 After removing the temporary counters, ten consecutive clean patched TSan runs each submitted 64 draws, passed explicit readback with the expected pixels, destroyed the device and instance, exited with status 0, and emitted no TSan report. Per-run output is preserved in `acceptance-tsan/run-1.log` through `run-10.log`. The thermal guard reported a 42.625°C peak. No system library or sanitizer configuration changed.
 
-### Remaining gates
+### Independent Wayland control and Orbit Vulkan regression
 
-The ten-run raw Vulkan gate is complete. One headless Wayland control attempt was stopped when another Seyrix QEMU run appeared. A second attempt completed all 320 resizes but used the `vulkan` control mode with the basic render loop, which failed the control's threaded-renderer check. Neither attempt counts as a pass. The independent Wayland graphics control and later Orbit Vulkan regression remain pending, so overall acceptance is still blocked. Phase 0.2.8 and upstream patch submission remain unauthorized.
+The accepted private Wayland run used the retained Qt 6.12.1 Vulkan prefix and the threaded Qt Quick render loop. It completed eight cycles, 320 resizes, and 647 frames across eight windows. The control reported `graphics_api=5` and `render_thread=separate`, exited successfully, and produced no TSan report. Its log is `wayland-acceptance-06.log`. Earlier Wayland setup attempts remain excluded from acceptance because they used an unsupported Qt configuration, system Qt with an uninstrumented DBus race, or an Orbit executable without the shared TSan runtime linked at process start.
+
+The full Orbit Vulkan regression ran three times with `tools/measure_full_application.py`. Every run completed 221 state transitions, 100 full 100,000-entry round trips after initial population, and the expected content-hash, sort, filter, cancellation, recovery, monitoring, and resize checks. Each run reported Vulkan API 5 and a separate render thread, with 40 resizes and 89, 92, and 84 rendered resize frames. All runs settled to `liveGenerationCount=0` and `liveGenerationMappedBytes=0`. Shutdown during an active 100,000-entry request passed. No TSan report files were produced. The Orbit CTest run passed all three registered tests.
+
+### Mesa test coverage
+
+The separate ignored Mesa test build used the same patched Mesa 25.3.3 source, Clang 23.1.7 TSan configuration, and LLVM 23.1.7 toolchain. It enabled `build-tests=true` and kept its install prefix separate from the accepted runtime DSO. Meson exposed six llvmpipe tests. All six targets built successfully.
+
+`lp_test_blend`, `lp_test_printf`, and `lp_test_lookup_multiple` passed. `lp_test_arit`, `lp_test_format`, and `lp_test_conv` aborted in LLVM `APInt` signed or unsigned range assertions reached through unchanged Gallivm constant helpers. GDB identified out-of-width values passed to `LLVMConstInt` with extension settings in `lp_build_const_int_vec`, `lp_build_const_int32`, and `lp_build_const_elem`. The private LLVM was built with assertions enabled. The failing test and constant-generation source files match the preserved unpatched Mesa source, and the two phase patches touch only `lp_rast.c`, `lp_fence.c`, and `os_misc.c`. These three results are test failures. No sanitizer report appeared. The six registered llvmpipe tests do not directly test scene-fence reference balance or Vulkan shutdown lifetime. Other Mesa test suites were not run.
+
+### Acceptance status
+
+**PASS**
+
+- The preserved Mesa identity remains version 25.3.3, DSO SHA-256 `09acb278ad47c21df7ffc6272c6fb1550be1d4c7eff2616ba8be4daa1051f7e4`, and Build ID `bb5a3717bc6ca7a8cb64b3e7f13814838aefecc9`. Both phase patches reverse dry-run cleanly.
+- The ten-run raw Vulkan acceptance remains intact. Per-fence reference balance and the expected corner and center readback pixels are preserved above.
+- The independent threaded Wayland control, three full Orbit Vulkan runs, and three Orbit CTest targets passed.
+- TSan remained clean in the accepted raw, Wayland, and Orbit runs. Orbit resources returned to zero live generations and zero mapped generation bytes, and active-work shutdown passed.
+
+**FAIL**
+
+- Three of six llvmpipe unit tests abort in the LLVM assertion path described above. The suite is therefore not fully green under the retained assertions-enabled LLVM build.
+
+**NOT RUN**
+
+- Mesa tests outside the llvmpipe suite and physical-GPU validation were not run.
+- Phase 0.2.8 and upstream patch submission were not started.
+
+The build-tests=false execution gap is now covered by an enabled, separate test build and recorded results. The three assertion failures remain open for a future, separately scoped Mesa or LLVM investigation. No Orbit production source, host library, rendering setting, or sanitizer suppression changed. The Mesa DSO used for acceptance was not replaced by the test build.
