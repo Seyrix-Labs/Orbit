@@ -1,0 +1,42 @@
+--- a/src/util/os_misc.c
++++ b/src/util/os_misc.c
+@@ -81,6 +81,11 @@
+ #error unexpected platform in os_sysinfo.c
+ #endif
+ 
++#if DETECT_OS_LINUX
++extern int __cxa_atexit(void (*func)(void *), void *arg, void *dso_handle);
++extern void *__dso_handle;
++#endif
++
+ 
+ void
+ os_log_message(const char *message)
+@@ -254,6 +259,14 @@
+    simple_mtx_unlock(&options_tbl_mtx);
+ }
+ 
++#if DETECT_OS_LINUX
++static void
++options_tbl_fini_dso(void *arg)
++{
++   options_tbl_fini();
++}
++#endif
++
+ const char *
+ os_get_option_cached(const char *name)
+ {
+@@ -270,7 +283,12 @@
+       if (options_tbl == NULL) {
+          goto exit_mutex;
+       }
++#if DETECT_OS_LINUX
++      /* Bind finalization to this DSO so driver unload removes the callback. */
++      __cxa_atexit(options_tbl_fini_dso, NULL, &__dso_handle);
++#else
+       atexit(options_tbl_fini);
++#endif
+    }
+    struct hash_entry *entry = _mesa_hash_table_search(options_tbl, name);
+    if (entry) {

@@ -335,3 +335,37 @@ The separate Mesa build used eight jobs. The thermal guard reported a 57.75°C p
 ### Upstream assessment
 
 The small patch is a plausible upstream candidate after its validation is complete. It is not suitable for submission now because the TSan shutdown SEGV remains unexplained, the ten-run acceptance gate failed, the dynamic fence reference balance is unverified, and the Mesa test suite was not run. Mesa's current guidance calls for testing, a GitLab merge request, contributor-authored communication, and disclosure of AI involvement where applicable. A future submission would need those steps and an upstream review. See the [Mesa submitting patches guidance](https://docs.mesa3d.org/submittingpatches.html).
+
+## Phase 0.2.7.10 Vulkan shutdown crash isolation — validation in progress
+
+**Baseline** `b3df0ec9f17e68a566808f506f32941c0c416620`. This phase reuses the preserved TSan Mesa 25.3.3 trees and raw Vulkan draw control. No Orbit production source, system library, rendering setting, Qt source, or sanitizer suppression was changed. Full GDB transcripts, loader traces, and control logs are preserved in ignored `build/phase0279/logs/`.
+
+### Crash evidence
+
+GDB ran the unpatched and fence-patched 64-submission raw Vulkan controls with debug information and the preserved TSan settings. Both reached `vkQueueWaitIdle`, destroyed their Vulkan resources and device, returned from `vkDestroyInstance`, and then faulted during process exit. The last successful Vulkan operation was `vkDestroyInstance`.
+
+At the fault, `RIP` was `0x7fffec3d95d0`. The address was absent from the process mappings, so GDB could not read or disassemble the instruction. Its callback registration had been captured earlier at the same address. The original lavapipe mapping base was `0x7fffebc00000`, making the callback offset `0x7d95d0`, the local `options_tbl_fini` symbol. The registration caller resolves to `os_get_option_cached`. The TSan runtime backtrace enters its `atexit` interceptor and calls the stale pointer. The loader trace records lavapipe finalization and link-map destruction before that callback is invoked. GDB saved all registers, mappings, shared-library records, and full backtraces for every thread in `gdb-patched.log` and `gdb-unpatched.log`. At the fault only main and the TSan helper remained. All llvmpipe workers had exited.
+
+The raw control and local Mesa DSOs contain debug information. The TSan runtime is stripped. Its Build ID and the loaded support-library identities are listed in `gdb-library-identities.txt`. `gdb-fault-disassembly.txt` records the callback-call instruction offset and matching Clang 23.1.7 source line. The faulting Mesa instruction itself is unavailable because its mapping was already gone.
+
+The exact failure is a TSan `atexit` DSO-lifetime issue. Its plain `atexit` interceptor stores the Mesa callback without a DSO handle, so unloading lavapipe leaves a process-exit callback pointing into unmapped code. The crash reproduces in both fence states and is separate from the fence race. The equivalent uninstrumented system-lavapipe control exits cleanly.
+
+The preserved Mesa build has `llvm-orcjit=false`, contains no `lpjit_exit` symbol, and its callback trace contains no ORC JIT exit registration. The observed stale callback is `options_tbl_fini`. The normal screen teardown calls `lp_rast_destroy`, which joins raster threads, before `lp_jit_screen_cleanup`. No Gallium ORC teardown change is supported by this evidence.
+
+Patch [`0002-lavapipe-atexit-dso-lifetime.patch`](../patches/mesa-25.3.3/0002-lavapipe-atexit-dso-lifetime.patch) changes only the isolated Mesa prefix to register this finalizer through DSO-aware `__cxa_atexit`. It is a TSan validation workaround for the stale callback, not an upstream fix proposal. Focused raw controls after this change exited without a TSan report. The post-change GDB readback run stopped at `exit` after `vkDestroyInstance`, then continued to a normal process exit. At the breakpoint only main and the TSan helper remained, and lavapipe was no longer mapped. Its evidence is in `gdb-postfix.log`.
+
+The clean isolated DSO, with the temporary reference counters removed, has SHA-256 `09acb278ad47c21df7ffc6272c6fb1550be1d4c7eff2616ba8be4daa1051f7e4` and Build ID `bb5a3717bc6ca7b8cb64b3e7f13814838aefecc9`. It retains debug information. The clean install rebuild completed under the thermal guard with a 45°C peak.
+
+### Fence review and readback
+
+The scene-recycling path uses `scene->mutex` while releasing the scene-owned fence. Each raster worker now takes its own reference under that same mutex before using the fence, signals through the held reference, and releases it after signalling. Fence completion is counted under `fence->mutex`, and `lp_fence_signalled` now reads the count under that mutex. The setup thread can recycle a scene after all worker signals. The workers no longer access its render resources after their signal, while their temporary references keep the fence and its synchronization objects alive through the signal return. `lp_rast_destroy` joins worker threads before destroying their synchronization state. Existing scene, rasterizer, and query references remain intact.
+
+Temporary reference tracing in the isolated build confirmed balanced per-fence create, add, drop, and destroy events for one and 64 draws. The one-draw control recorded two fences with 2 creates, 60 adds, 62 drops, and 2 destroys. The 64-draw control recorded 128 fences with 128 creates, 3336 adds, 3464 drops, and 128 destroys. Every fence ID had one create and one destroy, with `creates + adds = drops`. Explicit image readback passed in both cases with corner pixel `13,38,76,255` and center pixel `64,128,191,255`.
+
+The patched TSan readback controls completed one and 64 submissions with zero reports. The unpatched one- and 64-submission controls still report the fence race, `mtx_destroy`, `cnd_destroy`, and shutdown SEGV. Patched and unpatched no-submission create/destroy controls complete cleanly. The uninstrumented system-lavapipe raw draw control also completes 64 submissions. No Mesa unit tests are present in the preserved build because `build-tests=false` and Meson reports zero configured tests. Enabling them would require a separate build configuration and has not been done.
+
+After removing the temporary counters, ten consecutive clean patched TSan runs each submitted 64 draws, passed explicit readback with the expected pixels, destroyed the device and instance, exited with status 0, and emitted no TSan report. Per-run output is preserved in `acceptance-tsan/run-1.log` through `run-10.log`. The thermal guard reported a 42.625°C peak. No system library or sanitizer configuration changed.
+
+### Remaining gates
+
+The ten-run raw Vulkan gate is complete. One headless Wayland control attempt was stopped when another Seyrix QEMU run appeared. A second attempt completed all 320 resizes but used the `vulkan` control mode with the basic render loop, which failed the control's threaded-renderer check. Neither attempt counts as a pass. The independent Wayland graphics control and later Orbit Vulkan regression remain pending, so overall acceptance is still blocked. Phase 0.2.8 and upstream patch submission remain unauthorized.
