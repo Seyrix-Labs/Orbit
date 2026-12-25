@@ -9,7 +9,7 @@ import subprocess
 import time
 
 from tools.measure_full_application import Probe, cpu_ticks, memory_snapshot
-from tools.measure_performance import launch, require_private_wayland
+from tools.measure_performance import launch, private_environment, require_private_wayland
 
 
 def check_campaign():
@@ -65,19 +65,16 @@ def main():
             raise AssertionError(f"invalid fixture {path}")
 
     # Clear child-only rendering overrides so a software or isolated driver cannot be selected.
-    env = os.environ.copy()
+    env = private_environment(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"])
     for key in ("QT_QUICK_BACKEND", "QT_OPENGL", "LIBGL_ALWAYS_SOFTWARE", "MESA_LOADER_DRIVER_OVERRIDE",
                 "LD_LIBRARY_PATH", "VK_ICD_FILENAMES", "VK_DRIVER_FILES", "ORBIT_VALIDATION_TRACE",
                 "QSG_RENDER_LOOP", "QT_QPA_PLATFORMTHEME"):
         env.pop(key, None)
     env.update(QT_QPA_PLATFORM="wayland", QSG_RHI_BACKEND="opengl")
     result = {"session": "native Wayland", "backend": "OpenGL", "normal_starts_ms": []}
-    # The launch helper inherits the same environment as the probe.
-    os.environ.clear()
-    os.environ.update(env)
     for i in range(6):
         check_campaign()
-        latency, process = launch(str(exe), "wayland")
+        latency, process = launch(str(exe), "wayland", env)
         try:
             result["normal_starts_ms"].append(latency)
             if i == 0:

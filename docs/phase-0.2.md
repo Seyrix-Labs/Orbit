@@ -484,15 +484,7 @@ Release build and CTest passed 3/3. The physical functional checks passed
 with the performance misses above. No dependency patches were deployed.
 Phase 0.2.9 has not started.
 
-Reproduce from the repository root on the authorized Wayland session, with
-no active timing-sensitive QEMU campaign. This opens visible windows and
-requires owner authorization. The fixture creation writes only under build.
-
-```sh
-cmake -S . -B build/phase028 -G Ninja -DCMAKE_BUILD_TYPE=Release
-python3 tools/thermal_guard.py -- cmake --build build/phase028 -j 6
-ctest --test-dir build/phase028 --output-on-failure
-python3 -B -c 'from pathlib import Path; from tools.measure_full_application import make_fixtures; make_fixtures(Path("build/phase028/fixtures"))'
-python3 -B tools/thermal_guard.py -- python3 -B -m tools.validate_physical_gpu \
-  build/phase028/orbit build/phase028/fixtures build/phase028/physical.json
-```
+The physical results are preserved for analysis. Host-display reproduction is
+blocked by Host Desktop Isolation. See the isolated follow-up in
+[performance.md](performance.md#phase-0281-isolated-follow-up) for private
+headless GPU diagnostics and reproduction commands.

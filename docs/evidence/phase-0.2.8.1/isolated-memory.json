@@ -1,0 +1,734 @@
+{
+  "native": {
+    "renderer": "NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "graphics_api": 3,
+    "idle": {
+      "process_kib": {
+        "Rss": 160228,
+        "Pss": 60553,
+        "Pss_Anon": 32328,
+        "Pss_File": 28209,
+        "Threads": 7
+      },
+      "mapping_pss_kib": {
+        "other_files": 9540,
+        "anonymous_other": 12688,
+        "orbit_files": 272,
+        "heap": 7424,
+        "graphics_libraries": 17696,
+        "qt": 12773
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "allocator_idle": {
+      "allocatorAllocatedKiB": 19777,
+      "allocatorFreeKiB": 1406,
+      "allocatorArenaKiB": 21184
+    },
+    "populated": {
+      "process_kib": {
+        "Rss": 201184,
+        "Pss": 101509,
+        "Pss_Anon": 73284,
+        "Pss_File": 28209,
+        "Threads": 8
+      },
+      "mapping_pss_kib": {
+        "other_files": 9648,
+        "anonymous_other": 50096,
+        "orbit_files": 272,
+        "heap": 10864,
+        "graphics_libraries": 17696,
+        "qt": 12773
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "allocator_populated": {
+      "allocatorAllocatedKiB": 20821,
+      "allocatorFreeKiB": 6318,
+      "allocatorArenaKiB": 27140
+    },
+    "ready_ms": 527,
+    "recovered": {
+      "process_kib": {
+        "Rss": 165384,
+        "Pss": 65709,
+        "Pss_Anon": 37484,
+        "Pss_File": 28209,
+        "Threads": 7
+      },
+      "mapping_pss_kib": {
+        "other_files": 9648,
+        "anonymous_other": 14296,
+        "orbit_files": 272,
+        "heap": 10864,
+        "graphics_libraries": 17696,
+        "qt": 12773
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "allocator_recovered": {
+      "allocatorAllocatedKiB": 19535,
+      "allocatorFreeKiB": 7604,
+      "allocatorArenaKiB": 27140
+    },
+    "control_idle": {
+      "process_kib": {
+        "Rss": 128152,
+        "Pss": 43662,
+        "Pss_Anon": 21336,
+        "Pss_File": 22310,
+        "Threads": 6
+      },
+      "mapping_pss_kib": {
+        "other_files": 7760,
+        "anonymous_other": 7660,
+        "orbit_files": 36,
+        "heap": 2616,
+        "graphics_libraries": 17623,
+        "qt": 7821
+      },
+      "gpu_process_memory": "18 MiB"
+    },
+    "control_renderer": "CONTROL_GPU NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2"
+  },
+  "profiled": {
+    "renderer": "NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "graphics_api": 3,
+    "idle": {
+      "process_kib": {
+        "Rss": 202944,
+        "Pss": 102651,
+        "Pss_Anon": 58844,
+        "Pss_File": 43791,
+        "Threads": 7
+      },
+      "mapping_pss_kib": {
+        "other_files": 15619,
+        "anonymous_other": 22028,
+        "orbit_files": 272,
+        "heap": 24572,
+        "graphics_libraries": 24249,
+        "qt": 15749
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "allocator_idle": {
+      "allocatorAllocatedKiB": 0,
+      "allocatorFreeKiB": 0,
+      "allocatorArenaKiB": 0
+    },
+    "populated": {
+      "process_kib": {
+        "Rss": 246532,
+        "Pss": 146239,
+        "Pss_Anon": 102432,
+        "Pss_File": 43791,
+        "Threads": 8
+      },
+      "mapping_pss_kib": {
+        "other_files": 15719,
+        "anonymous_other": 59152,
+        "orbit_files": 272,
+        "heap": 30944,
+        "graphics_libraries": 24249,
+        "qt": 15749
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "allocator_populated": {
+      "allocatorAllocatedKiB": 0,
+      "allocatorFreeKiB": 0,
+      "allocatorArenaKiB": 0
+    },
+    "ready_ms": 841,
+    "recovered": {
+      "process_kib": {
+        "Rss": 211400,
+        "Pss": 111107,
+        "Pss_Anon": 67300,
+        "Pss_File": 43791,
+        "Threads": 7
+      },
+      "mapping_pss_kib": {
+        "other_files": 15727,
+        "anonymous_other": 24004,
+        "orbit_files": 272,
+        "heap": 30944,
+        "graphics_libraries": 24249,
+        "qt": 15749
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "allocator_recovered": {
+      "allocatorAllocatedKiB": 0,
+      "allocatorFreeKiB": 0,
+      "allocatorArenaKiB": 0
+    },
+    "control_idle": {
+      "process_kib": {
+        "Rss": 158720,
+        "Pss": 73838,
+        "Pss_Anon": 37772,
+        "Pss_File": 36050,
+        "Threads": 6
+      },
+      "mapping_pss_kib": {
+        "other_files": 13194,
+        "anonymous_other": 10508,
+        "orbit_files": 36,
+        "heap": 16176,
+        "graphics_libraries": 23920,
+        "qt": 9855
+      },
+      "gpu_process_memory": "18 MiB"
+    },
+    "control_renderer": "CONTROL_GPU NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2"
+  },
+  "weston_gl": [
+    "[15:11:01.361] EGL vendor: NVIDIA",
+    "[15:11:01.413] GL renderer: NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2"
+  ],
+  "orbit_heap": {
+    "orbit.0001.heap": {
+      "live_bytes_by_first_library": {
+        "libnvidia-eglcore.so.620.85.02": 10456246,
+        "libQt6Qml.so.6.12.1": 2619843,
+        "libQt6Core.so.6.12.1": 1808842,
+        "libQt6Gui.so.6.12.1": 1459793,
+        "libnvidia-glsi.so.620.85.02": 1063814,
+        "libfontconfig.so.1.17.0": 991797,
+        "libfreetype.so.6.20.7": 497290,
+        "libnvidia-gpucomp.so.620.85.02": 435609,
+        "libQt6Quick.so.6.12.1": 401280,
+        "libharfbuzz.so.0.61520.0": 368993,
+        "libLLVM.so.23.1": 205412,
+        "libcrypto.so.4": 162535,
+        "libEGL.so.1.1.0": 98074,
+        "libGLdispatch.so.0.0.0": 59821,
+        "libEGL_nvidia.so.620.85.02": 59067,
+        "libgallium-26.3.2-arch1.2.so": 41710,
+        "libQt6QuickTemplates2.so.6.12.1": 38208,
+        "libQt6QuickControls2Impl.so.6.12.1": 21072,
+        "libwayland-client.so.0.26.0": 20349,
+        "libnvidia-egl-wayland2.so.1.0.4": 15898,
+        "libQt6QmlModels.so.6.12.1": 13728,
+        "orbit": 11952,
+        "libdbus-1.so.3.38.5": 11938,
+        "libQt6DBus.so.6.12.1": 9792,
+        "libglib-2.0.so.0.9000.2": 8884,
+        "libQt6QuickControls2Basic.so.6.12.1": 3408,
+        "libQt6WaylandClient.so.6.12.1": 2440,
+        "libxkbcommon.so.0.13.3": 2256,
+        "libQt6QuickControls2BasicStyleImpl.so.6.12.1": 1728,
+        "libgbm.so.1.0.0": 1672,
+        "libqt-plugin-wayland-egl.so": 928,
+        "libnvidia-egl-xlib.so.1.0.7": 616,
+        "libnvidia-egl-xcb.so.1.0.7": 616,
+        "libnvidia-allocator.so.620.85.02": 563,
+        "libxdg-shell.so": 432,
+        "libnvidia-egl-wayland.so.1.1.24": 416,
+        "libQt6QmlMeta.so.6.12.1": 256,
+        "libnvidia-egl-gbm.so.1.1.3": 224,
+        "libqwayland.so": 168,
+        "libqtquickcontrols2plugin.so": 104,
+        "libcomposeplatforminputcontextplugin.so": 72,
+        "libwayland-egl.so.1.26.0": 64,
+        "libQt6QuickControls2.so.6.12.1": 64,
+        "libbradient.so": 48,
+        "libqtquickcontrols2basicstyleplugin.so": 40,
+        "libqtquicktemplates2plugin.so": 32,
+        "libqtquickcontrols2implplugin.so": 24,
+        "libqtquickcontrols2basicstyleimplplugin.so": 24,
+        "libdrm.so.2.134.0": 0,
+        "libexpat.so.1.14.0": 0,
+        "libz.so.1.4": 0,
+        "libzstd.so.1.6.0": 0
+      },
+      "largest_stacks": [
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 559264,
+          "library": "libnvidia-glsi.so.620.85.02",
+          "symbol": "_nv000glsi"
+        },
+        {
+          "bytes": 385024,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 385024,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        }
+      ]
+    },
+    "orbit.0002.heap": {
+      "live_bytes_by_first_library": {
+        "libnvidia-eglcore.so.620.85.02": 10462482,
+        "libQt6Core.so.6.12.1": 2696870,
+        "libQt6Qml.so.6.12.1": 2666755,
+        "libQt6Gui.so.6.12.1": 1516693,
+        "libnvidia-glsi.so.620.85.02": 1063814,
+        "libfontconfig.so.1.17.0": 991797,
+        "libfreetype.so.6.20.7": 499642,
+        "libnvidia-gpucomp.so.620.85.02": 435609,
+        "libQt6Quick.so.6.12.1": 426784,
+        "libharfbuzz.so.0.61520.0": 368993,
+        "libLLVM.so.23.1": 205412,
+        "libcrypto.so.4": 162535,
+        "libEGL.so.1.1.0": 98074,
+        "libGLdispatch.so.0.0.0": 59821,
+        "libEGL_nvidia.so.620.85.02": 59067,
+        "libgallium-26.3.2-arch1.2.so": 41710,
+        "libQt6QuickTemplates2.so.6.12.1": 41400,
+        "libQt6QuickControls2Impl.so.6.12.1": 22944,
+        "libwayland-client.so.0.26.0": 20349,
+        "libnvidia-egl-wayland2.so.1.0.4": 15898,
+        "libQt6QmlModels.so.6.12.1": 14792,
+        "orbit": 11952,
+        "libdbus-1.so.3.38.5": 11938,
+        "libglib-2.0.so.0.9000.2": 10277,
+        "libQt6DBus.so.6.12.1": 9792,
+        "libQt6QuickControls2Basic.so.6.12.1": 3408,
+        "libQt6WaylandClient.so.6.12.1": 2440,
+        "libxkbcommon.so.0.13.3": 2256,
+        "libQt6QuickControls2BasicStyleImpl.so.6.12.1": 1728,
+        "libgbm.so.1.0.0": 1672,
+        "libqt-plugin-wayland-egl.so": 928,
+        "libnvidia-egl-xlib.so.1.0.7": 616,
+        "libnvidia-egl-xcb.so.1.0.7": 616,
+        "libnvidia-allocator.so.620.85.02": 563,
+        "libxdg-shell.so": 432,
+        "libnvidia-egl-wayland.so.1.1.24": 416,
+        "libQt6QmlMeta.so.6.12.1": 256,
+        "libnvidia-egl-gbm.so.1.1.3": 224,
+        "libqwayland.so": 168,
+        "libqtquickcontrols2plugin.so": 104,
+        "libcomposeplatforminputcontextplugin.so": 72,
+        "libwayland-egl.so.1.26.0": 64,
+        "libQt6QuickControls2.so.6.12.1": 64,
+        "libbradient.so": 48,
+        "libqtquickcontrols2basicstyleplugin.so": 40,
+        "libqtquicktemplates2plugin.so": 32,
+        "libqtquickcontrols2implplugin.so": 24,
+        "libqtquickcontrols2basicstyleimplplugin.so": 24,
+        "libdrm.so.2.134.0": 0,
+        "libexpat.so.1.14.0": 0,
+        "libz.so.1.4": 0,
+        "libzstd.so.1.6.0": 0
+      },
+      "largest_stacks": [
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 800016,
+          "library": "libQt6Core.so.6.12.1",
+          "symbol": "QArrayData::allocate(QArrayData**, long long, long long, long long, QArrayData::AllocationOption)"
+        },
+        {
+          "bytes": 559264,
+          "library": "libnvidia-glsi.so.620.85.02",
+          "symbol": "_nv000glsi"
+        },
+        {
+          "bytes": 385024,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        }
+      ]
+    },
+    "orbit.0003.heap": {
+      "live_bytes_by_first_library": {
+        "libnvidia-eglcore.so.620.85.02": 10462482,
+        "libQt6Qml.so.6.12.1": 2478659,
+        "libQt6Core.so.6.12.1": 1793774,
+        "libQt6Gui.so.6.12.1": 1470533,
+        "libnvidia-glsi.so.620.85.02": 1063814,
+        "libfontconfig.so.1.17.0": 991797,
+        "libfreetype.so.6.20.7": 499642,
+        "libnvidia-gpucomp.so.620.85.02": 435609,
+        "libharfbuzz.so.0.61520.0": 368993,
+        "libQt6Quick.so.6.12.1": 229704,
+        "libLLVM.so.23.1": 205412,
+        "libcrypto.so.4": 162535,
+        "libEGL.so.1.1.0": 98074,
+        "libGLdispatch.so.0.0.0": 59821,
+        "libEGL_nvidia.so.620.85.02": 59067,
+        "libgallium-26.3.2-arch1.2.so": 41710,
+        "libwayland-client.so.0.26.0": 20349,
+        "libnvidia-egl-wayland2.so.1.0.4": 15898,
+        "libdbus-1.so.3.38.5": 11938,
+        "orbit": 11824,
+        "libQt6QuickTemplates2.so.6.12.1": 10624,
+        "libQt6DBus.so.6.12.1": 9792,
+        "libglib-2.0.so.0.9000.2": 8884,
+        "libQt6QmlModels.so.6.12.1": 5200,
+        "libQt6QuickControls2Impl.so.6.12.1": 4848,
+        "libQt6QuickControls2Basic.so.6.12.1": 3408,
+        "libQt6WaylandClient.so.6.12.1": 2440,
+        "libxkbcommon.so.0.13.3": 2256,
+        "libQt6QuickControls2BasicStyleImpl.so.6.12.1": 1728,
+        "libgbm.so.1.0.0": 1672,
+        "libqt-plugin-wayland-egl.so": 928,
+        "libnvidia-egl-xlib.so.1.0.7": 616,
+        "libnvidia-egl-xcb.so.1.0.7": 616,
+        "libnvidia-allocator.so.620.85.02": 563,
+        "libxdg-shell.so": 432,
+        "libnvidia-egl-wayland.so.1.1.24": 416,
+        "libQt6QmlMeta.so.6.12.1": 256,
+        "libnvidia-egl-gbm.so.1.1.3": 224,
+        "libqwayland.so": 168,
+        "libqtquickcontrols2plugin.so": 104,
+        "libcomposeplatforminputcontextplugin.so": 72,
+        "libwayland-egl.so.1.26.0": 64,
+        "libQt6QuickControls2.so.6.12.1": 64,
+        "libbradient.so": 48,
+        "libqtquickcontrols2basicstyleplugin.so": 40,
+        "libqtquicktemplates2plugin.so": 32,
+        "libqtquickcontrols2implplugin.so": 24,
+        "libqtquickcontrols2basicstyleimplplugin.so": 24,
+        "libdrm.so.2.134.0": 0,
+        "libexpat.so.1.14.0": 0,
+        "libz.so.1.4": 0,
+        "libzstd.so.1.6.0": 0
+      },
+      "largest_stacks": [
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 559264,
+          "library": "libnvidia-glsi.so.620.85.02",
+          "symbol": "_nv000glsi"
+        },
+        {
+          "bytes": 385024,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 385024,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        }
+      ]
+    },
+    "orbit.0004.heap": {
+      "live_bytes_by_first_library": {
+        "libQt6Qml.so.6.12.1": 1429056,
+        "libQt6Core.so.6.12.1": 940949,
+        "libcrypto.so.4": 162535,
+        "libLLVM.so.23.1": 103447,
+        "libEGL.so.1.1.0": 78202,
+        "libGLdispatch.so.0.0.0": 59781,
+        "libEGL_nvidia.so.620.85.02": 10927,
+        "libdbus-1.so.3.38.5": 5102,
+        "libQt6Quick.so.6.12.1": 1536,
+        "libglib-2.0.so.0.9000.2": 672,
+        "libQt6QmlModels.so.6.12.1": 440,
+        "libQt6QmlMeta.so.6.12.1": 256,
+        "libnvidia-glsi.so.620.85.02": 239,
+        "libgbm.so.1.0.0": 224,
+        "libqtquickcontrols2plugin.so": 104,
+        "libfontconfig.so.1.17.0": 80,
+        "libQt6QuickControls2.so.6.12.1": 48,
+        "libqtquickcontrols2basicstyleplugin.so": 40,
+        "libqtquicktemplates2plugin.so": 32,
+        "libqtquickcontrols2implplugin.so": 24,
+        "libqtquickcontrols2basicstyleimplplugin.so": 24,
+        "libQt6Gui.so.6.12.1": 0,
+        "libgallium-26.3.2-arch1.2.so": 0,
+        "libwayland-client.so.0.26.0": 0,
+        "libharfbuzz.so.0.61520.0": 0,
+        "libfreetype.so.6.20.7": 0,
+        "orbit": 0,
+        "libxdg-shell.so": 0,
+        "libdrm.so.2.134.0": 0,
+        "libQt6QuickTemplates2.so.6.12.1": 0,
+        "libQt6DBus.so.6.12.1": 0,
+        "libexpat.so.1.14.0": 0,
+        "libQt6WaylandClient.so.6.12.1": 0,
+        "libQt6QuickControls2Basic.so.6.12.1": 0,
+        "libffi.so.8.5.3": 0,
+        "libQt6QuickControls2Impl.so.6.12.1": 0,
+        "libqt-plugin-wayland-egl.so": 0,
+        "libz.so.1.4": 0,
+        "libwayland-egl.so.1.26.0": 0,
+        "libqwayland.so": 0,
+        "libQt6QuickControls2BasicStyleImpl.so.6.12.1": 0,
+        "libxkbcommon.so.0.13.3": 0,
+        "libcomposeplatforminputcontextplugin.so": 0,
+        "libzstd.so.1.6.0": 0,
+        "libbradient.so": 0
+      },
+      "largest_stacks": [
+        {
+          "bytes": 98816,
+          "library": "libLLVM.so.23.1",
+          "symbol": "llvm::cl::OptionCategory::registerCategory()"
+        },
+        {
+          "bytes": 72352,
+          "library": "libQt6Qml.so.6.12.1",
+          "symbol": "QQmlType::unscopedEnumValue(QQmlTypeLoader*, int, QString const&, bool*) const"
+        },
+        {
+          "bytes": 65536,
+          "library": "libQt6Core.so.6.12.1",
+          "symbol": "QArrayData::allocate(QArrayData**, long long, long long, long long, QArrayData::AllocationOption)"
+        },
+        {
+          "bytes": 64344,
+          "library": "libQt6Qml.so.6.12.1",
+          "symbol": "QQmlType::unscopedEnumValue(QQmlTypeLoader*, int, QString const&, bool*) const"
+        },
+        {
+          "bytes": 59664,
+          "library": "libGLdispatch.so.0.0.0",
+          "symbol": "??"
+        },
+        {
+          "bytes": 59470,
+          "library": "libQt6Core.so.6.12.1",
+          "symbol": "QString::QString(long long, Qt::Initialization)"
+        },
+        {
+          "bytes": 41400,
+          "library": "libQt6Core.so.6.12.1",
+          "symbol": "QMetaObjectBuilder::toMetaObject() const"
+        },
+        {
+          "bytes": 39936,
+          "library": "libQt6Core.so.6.12.1",
+          "symbol": "QMetaType::QMetaType(int)"
+        }
+      ]
+    }
+  },
+  "control_heap": {
+    "control.0001.heap": {
+      "live_bytes_by_first_library": {
+        "libnvidia-eglcore.so.620.85.02": 10290492,
+        "libnvidia-glsi.so.620.85.02": 1063856,
+        "libnvidia-gpucomp.so.620.85.02": 435609,
+        "libQt6Gui.so.6.12.1": 222649,
+        "libLLVM.so.23.1": 212692,
+        "libQt6Core.so.6.12.1": 112721,
+        "libEGL.so.1.1.0": 89754,
+        "libGLdispatch.so.0.0.0": 59821,
+        "libEGL_nvidia.so.620.85.02": 59051,
+        "libgallium-26.3.2-arch1.2.so": 42750,
+        "libQt6Quick.so.6.12.1": 40288,
+        "libwayland-client.so.0.26.0": 20349,
+        "libnvidia-egl-wayland2.so.1.0.4": 15898,
+        "libdbus-1.so.3.38.5": 11938,
+        "libQt6DBus.so.6.12.1": 10832,
+        "libglib-2.0.so.0.9000.2": 7835,
+        "libQt6WaylandClient.so.6.12.1": 2440,
+        "libxkbcommon.so.0.13.3": 2256,
+        "libgbm.so.1.0.0": 1672,
+        "libqt-plugin-wayland-egl.so": 928,
+        "libnvidia-egl-xlib.so.1.0.7": 616,
+        "libnvidia-egl-xcb.so.1.0.7": 616,
+        "orbit_quick_pacing_control": 584,
+        "libnvidia-allocator.so.620.85.02": 563,
+        "libxdg-shell.so": 432,
+        "libnvidia-egl-wayland.so.1.1.24": 416,
+        "libnvidia-egl-gbm.so.1.1.3": 224,
+        "libQt6Qml.so.6.12.1": 192,
+        "libqwayland.so": 168,
+        "libcomposeplatforminputcontextplugin.so": 72,
+        "libwayland-egl.so.1.26.0": 64,
+        "libbradient.so": 48,
+        "libdrm.so.2.134.0": 0
+      },
+      "largest_stacks": [
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 1638400,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 825080,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 559264,
+          "library": "libnvidia-glsi.so.620.85.02",
+          "symbol": "_nv000glsi"
+        },
+        {
+          "bytes": 385024,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        },
+        {
+          "bytes": 385024,
+          "library": "libnvidia-eglcore.so.620.85.02",
+          "symbol": "_glDeterministicTPCModeDistParams"
+        }
+      ]
+    },
+    "control.0002.heap": {
+      "live_bytes_by_first_library": {
+        "libLLVM.so.23.1": 103447,
+        "libEGL.so.1.1.0": 78747,
+        "libGLdispatch.so.0.0.0": 59781,
+        "libQt6Core.so.6.12.1": 42136,
+        "libEGL_nvidia.so.620.85.02": 10911,
+        "libdbus-1.so.3.38.5": 5102,
+        "libQt6Quick.so.6.12.1": 1344,
+        "libglib-2.0.so.0.9000.2": 640,
+        "libnvidia-glsi.so.620.85.02": 239,
+        "libgbm.so.1.0.0": 224,
+        "libfontconfig.so.1.17.0": 80,
+        "libwayland-client.so.0.26.0": 0,
+        "libexpat.so.1.14.0": 0,
+        "libQt6Gui.so.6.12.1": 0,
+        "libgallium-26.3.2-arch1.2.so": 0,
+        "libQt6DBus.so.6.12.1": 0,
+        "orbit_quick_pacing_control": 0,
+        "libQt6WaylandClient.so.6.12.1": 0,
+        "libdrm.so.2.134.0": 0,
+        "libxdg-shell.so": 0,
+        "libxkbcommon.so.0.13.3": 0,
+        "libqt-plugin-wayland-egl.so": 0,
+        "libQt6Qml.so.6.12.1": 0,
+        "libbradient.so": 0,
+        "libqwayland.so": 0,
+        "libffi.so.8.5.3": 0,
+        "libwayland-egl.so.1.26.0": 0,
+        "libcomposeplatforminputcontextplugin.so": 0
+      },
+      "largest_stacks": [
+        {
+          "bytes": 98816,
+          "library": "libLLVM.so.23.1",
+          "symbol": "llvm::cl::OptionCategory::registerCategory()"
+        },
+        {
+          "bytes": 59664,
+          "library": "libGLdispatch.so.0.0.0",
+          "symbol": "??"
+        },
+        {
+          "bytes": 25144,
+          "library": "libEGL.so.1.1.0",
+          "symbol": "eglGetProcAddress"
+        },
+        {
+          "bytes": 19881,
+          "library": "libEGL.so.1.1.0",
+          "symbol": "eglGetProcAddress"
+        },
+        {
+          "bytes": 12705,
+          "library": "libEGL.so.1.1.0",
+          "symbol": "eglGetProcAddress"
+        },
+        {
+          "bytes": 8856,
+          "library": "libEGL.so.1.1.0",
+          "symbol": "eglGetProcAddress"
+        },
+        {
+          "bytes": 6277,
+          "library": "libEGL_nvidia.so.620.85.02",
+          "symbol": "NvEglwlaf47906in"
+        },
+        {
+          "bytes": 3791,
+          "library": "libQt6Core.so.6.12.1",
+          "symbol": "QLibrary::unload()"
+        }
+      ]
+    }
+  }
+}

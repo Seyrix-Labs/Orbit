@@ -750,3 +750,27 @@ Qt synchronization and CPU render callback durations are recorded separately. Op
 The benchmark used Niri focus-window repeatedly before Orbit workloads and control runs. Those calls explicitly changed host focus. Launching visible windows and resizing test windows also affected the live compositor layout. Read-only Niri queries recorded output and window information. No desktop restoration was attempted. Focus calls were removed and validation launchers now require a repository-local headless Weston socket. Physical-display validation remains blocked pending specific authorization under the isolation policy. No host desktop tests were run after the policy change.
 
 Release CTest passed 3/3 before the policy change. Python checks passed after the tooling correction. The thermal guard peaked at 48.250°C on the final physical run. No driver or compositor settings were changed.
+
+### Phase 0.2.8.1 isolated follow-up
+
+Physical-display acceptance remains **BLOCKED** under Host Desktop Isolation. The preserved physical runs above remain unchanged. The control's p95 of 7.770–8.472 ms and Orbit's 7.421–9.341 ms both exceed the 6.944 ms target. Scroll missed 41–48 intervals per run. These callback measurements cannot identify scanout delays or establish a unique bottleneck.
+
+The [isolated memory results](evidence/phase-0.2.8.1/isolated-memory.json) use private headless Weston with NVIDIA EGL and Qt's threaded OpenGL renderer, both verified as RTX 5070 Ti. The kiosk shell was used for both windows. One uninstrumented pair measured 60,553 KiB Orbit PSS and 43,662 KiB control PSS. NVIDIA reported 22 and 18 MiB GPU memory respectively. Orbit reached 101,509 KiB PSS with 100k entries and returned to 65,709 KiB after an empty navigation and one second of settling. Live glibc allocation fell from 20,821 to 19,535 KiB while free arena space rose from 6,318 to 7,604 KiB.
+
+The separate gperftools run replaces the allocator and increases residency, so its PSS is diagnostic only. Live allocation stacks grouped by their first non-allocator library attributed approximately 9.98 MiB to NVIDIA EGL in both idle processes. Orbit also attributed approximately 2.5 MiB each to Qt QML and Qt Core. These are allocation sizes, not resident pages or GPU memory. Library attribution does not establish application ownership or a leak. Raw heap dumps are retained under the ignored build directory for local inspection.
+
+The [isolated frame results](evidence/phase-0.2.8.1/isolated-frames.json) use a private desktop shell with virtual output. Swap callbacks were near 16.5 ms and cannot validate the physical 144 Hz gate. During synthetic scrolling, the GUI-thread property update and offset read took 2.32 ms median and 3.02 ms p95 across 240 calls. The QML handler changes ListView contentY on each update. The probe schedules updates every 4 ms, independently of rendering. Resize calls took 0.22 ms median and 0.28 ms p95. Scroll synchronization and CPU rendering were 0.31 and 0.14 ms p95. The elapsed GL query includes swap waiting. Validation hashes traverse the entire model on ready/reset and took 11–13 ms in this run; this work is probe-only. No production optimization is justified by these measurements alone.
+
+The prior interference came from Niri focus-window calls and visible window launches/resizes as documented above. This follow-up used private sockets and sanitized child environments. An initial offscreen smoke test failed because an inherited GTK platform theme attempted display initialization after DISPLAY was removed. The smoke test now also removes Qt theme overrides. No host focus, workspace, window or compositor operations were performed.
+
+Reproduce with the Release build and existing fixtures, using the thermal guard. These commands start only private headless Weston instances. The memory run requires gperftools and the NVIDIA OpenGL renderer.
+
+```sh
+python3 -B -c 'from pathlib import Path; from tools.measure_full_application import make_fixtures; make_fixtures(Path("build/phase028/fixtures"))'
+python3 -B tools/thermal_guard.py -- python3 -B -m tools.isolate_physical_gpu \
+  build/phase028 build/phase028/fixtures build/phase028/memory.json --memory-profile
+python3 -B tools/thermal_guard.py -- python3 -B -m tools.isolate_physical_gpu \
+  build/phase028 build/phase028/fixtures build/phase028/frames.json --isolated-frames
+```
+
+The final memory and frame runs peaked at 55.625°C and 55.000°C Tctl respectively. Phase 0.2.9 has not started.

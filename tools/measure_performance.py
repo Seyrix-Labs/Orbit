@@ -2,12 +2,14 @@
 """Measure startup and idle resources for a built Orbit executable."""
 
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import select
 import socket
 import struct
 import subprocess
+import tempfile
 import time
 
 
@@ -28,10 +30,56 @@ def require_private_wayland(environment):
     if uid != os.getuid() or not command or Path(os.fsdecode(command[0])).name != "weston" or b"--backend=headless" not in command:
         raise RuntimeError("socket must belong to a private headless Weston")
 
-def launch(executable: str, platform: str) -> tuple[float, subprocess.Popen[str]]:
-    environment = os.environ.copy()
+
+def private_environment(runtime, display):
+    """Never inherit host display, compositor IPC, or Qt plugin overrides."""
+    env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL") if key in os.environ}
+    env.update(XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=display,
+               QT_QPA_PLATFORM="wayland", XDG_CONFIG_HOME=str(runtime))
+    return env
+
+
+@contextmanager
+def private_weston(renderer, directory, shell="kiosk"):
+    with tempfile.TemporaryDirectory(prefix="orbit-private-", dir=directory) as temporary:
+        runtime = Path(temporary).resolve()
+        env = private_environment(runtime, "orbit-test")
+        with (runtime / "weston.log").open("w+") as log:
+            weston = subprocess.Popen(["weston", "--backend=headless", f"--renderer={renderer}", f"--shell={shell}",
+                                       "--socket=orbit-test", "--idle-time=0", "--no-config",
+                                       "--width=1024", "--height=768"], env=env,
+                                      stdout=log, stderr=subprocess.STDOUT)
+            try:
+                deadline = time.monotonic() + 10
+                while not (runtime / "orbit-test").exists():
+                    if weston.poll() is not None or time.monotonic() >= deadline:
+                        log.seek(0)
+                        raise RuntimeError(f"private Weston failed: {log.read()}")
+                    time.sleep(.05)
+                require_private_wayland(env)
+                yield env, log
+            finally:
+                weston.terminate()
+                try:
+                    weston.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    weston.kill()
+                    weston.wait()
+
+
+def launch(executable: str, platform: str, overrides=None) -> tuple[float, subprocess.Popen[str]]:
+    environment = {}
     if platform == "wayland":
+        environment = private_environment(os.environ.get("XDG_RUNTIME_DIR", ""),
+                                          os.environ.get("WAYLAND_DISPLAY", ""))
         require_private_wayland(environment)
+    elif platform == "offscreen":
+        environment = {key: os.environ[key] for key in ("PATH", "HOME", "LANG") if key in os.environ}
+    else:
+        raise RuntimeError("unsupported validation platform")
+    if overrides:
+        environment.update({key: overrides[key] for key in ("QSG_RHI_BACKEND", "QSG_RENDER_LOOP")
+                            if key in overrides})
     environment["QT_QPA_PLATFORM"] = platform
     started = time.perf_counter()
     process = subprocess.Popen([executable], env=environment, stdout=subprocess.DEVNULL,

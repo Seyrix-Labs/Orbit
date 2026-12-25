@@ -45,3 +45,5 @@ This policy overrides all phase objectives, testing requirements and convenience
 Inspect the current validation tooling for violations and correct any unsafe behavior before resuming graphical tests. Preserve existing results and report which operations caused the interference.
 
 Apply this rule permanently without introducing additional scripts.
+
+Validation launchers must use a verified repository-local headless compositor socket or an offscreen platform. Construct child environments explicitly, removing inherited host display and compositor IPC endpoints. Verify the actual rendering backend and keep headless timing separate from physical presentation acceptance.

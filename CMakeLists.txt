@@ -71,7 +71,9 @@ if(BUILD_TESTING)
     add_test(NAME orbit_filesystem_tests COMMAND orbit_filesystem_tests)
     if(ORBIT_BUILD_APP)
         add_test(NAME orbit_smoke_test COMMAND orbit --smoke-test)
-        set_tests_properties(orbit_smoke_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        set_tests_properties(orbit_smoke_test PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            ENVIRONMENT_MODIFICATION "DISPLAY=unset:;WAYLAND_DISPLAY=unset:;WAYLAND_SOCKET=unset:;XDG_RUNTIME_DIR=unset:;NIRI_SOCKET=unset:;SWAYSOCK=unset:;HYPRLAND_INSTANCE_SIGNATURE=unset:;QT_QPA_PLATFORMTHEME=unset:;QT_QPA_PLATFORMTHEME_QT6=unset:;QT_PLUGIN_PATH=unset:;QT_QPA_GENERIC_PLUGINS=unset:")
     endif()
 endif()
 

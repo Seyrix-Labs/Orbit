@@ -43,10 +43,12 @@ struct RenderProbe {
     bool timing = false;
     std::chrono::steady_clock::time_point lastFrame;
     std::vector<double> intervals;
+    std::vector<double> guiWork;
 
     void startTiming() {
         std::lock_guard lock(timingMutex);
         intervals.clear();
+        guiWork.clear();
         lastFrame = {};
         timing = true;
     }
@@ -64,9 +66,12 @@ struct RenderProbe {
         timing = false;
         QJsonArray samples;
         for (double interval : intervals) samples.append(interval);
+        QJsonArray work;
+        for (double duration : guiWork) work.append(duration);
         auto json = QJsonDocument(QJsonObject{
             {QStringLiteral("operation"), QString::fromLatin1(operation)},
-            {QStringLiteral("intervalsMs"), samples}
+            {QStringLiteral("intervalsMs"), samples},
+            {QStringLiteral("guiWorkMs"), work}
         });
         QTextStream(stderr) << "ORBIT_TIMING " << json.toJson(QJsonDocument::Compact) << Qt::endl;
     }
@@ -219,7 +224,10 @@ int main(int argc, char *argv[]) {
                         return;
                     }
                     render->observedSizes.emplace(window->width(), window->height());
+                    const auto start = std::chrono::steady_clock::now();
                     window->resize((render->resizes++ % 2) ? QSize(960, 640) : QSize(800, 520));
+                    render->guiWork.push_back(std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - start).count());
                 });
                 timer->start(25);
             }
@@ -237,9 +245,12 @@ int main(int argc, char *argv[]) {
                         return;
                     }
                     const double position = step < 120 ? step / 119.0 : (239 - step) / 119.0;
+                    const auto start = std::chrono::steady_clock::now();
                     window->setProperty("validationScrollPosition", position);
                     render->scrollDistance = std::max(render->scrollDistance,
                         window->property("validationScrollOffset").toDouble());
+                    render->guiWork.push_back(std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - start).count());
                     ++step;
                 });
                 timer->start(4);

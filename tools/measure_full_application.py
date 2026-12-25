@@ -13,6 +13,11 @@ import subprocess
 import tempfile
 import time
 
+if __package__:
+    from tools.measure_performance import private_environment
+else:
+    from measure_performance import private_environment
+
 
 class SanitizerFailure(RuntimeError):
     pass
@@ -72,6 +77,7 @@ class Probe:
         self.events: list[dict] = []
         self.traces: list[str] = []
         self.timings: dict[str, list[float]] = {}
+        self.gui_work: dict[str, list[float]] = {}
         self.stages: dict[str, dict] = {}
         self.renderer = ""
         self.sanitizer_reports: list[str] = []
@@ -122,6 +128,7 @@ class Probe:
             if line.startswith(b"ORBIT_TIMING "):
                 timing = json.loads(line[len(b"ORBIT_TIMING "):])
                 self.timings[timing["operation"]] = timing["intervalsMs"]
+                self.gui_work[timing["operation"]] = timing.get("guiWorkMs", [])
                 continue
             if line.startswith(b"ORBIT_PROBE "):
                 event = json.loads(line[len(b"ORBIT_PROBE "):])
@@ -263,7 +270,7 @@ def main() -> None:
         weston = subprocess.Popen(["weston", "--backend=headless", "--renderer=pixman",
                                    f"--socket={socket}", "--idle-time=0", "--width=1024",
                                    "--height=768", "--no-config"],
-                                  env={**os.environ, "XDG_RUNTIME_DIR": str(runtime)},
+                                  env=private_environment(runtime, socket),
                                   stdout=log, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 10
@@ -271,11 +278,10 @@ def main() -> None:
             time.sleep(.05)
         if not (runtime / socket).exists():
             raise RuntimeError("private Weston socket did not appear")
-        env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY"}}
-        for key in ("QT_QUICK_BACKEND", "QSG_RHI_BACKEND", "QSG_RENDER_LOOP"):
-            env.pop(key, None)
-        env.update(XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=socket,
-                   QT_QPA_PLATFORM="wayland", ORBIT_VALIDATION_TRACE="1")
+        env = private_environment(runtime, socket)
+        env.update(ORBIT_VALIDATION_TRACE="1")
+        if args.qt_prefix:
+            env["LD_LIBRARY_PATH"] = str(args.qt_prefix.resolve() / "lib")
         if args.backend == "software":
             env.update(QT_QUICK_BACKEND="software", QSG_RENDER_LOOP="basic")
         else:
