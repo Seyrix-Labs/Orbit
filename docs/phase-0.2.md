@@ -430,3 +430,69 @@ Mesa 25.3.3's Meson LLVM minimum on this llvmpipe configuration is 8.0.0. That m
 ### Acceptance recommendation
 
 Accept the two Mesa patches for the scoped Phase 0.2.7 graphics validation on the strength of the preserved raw Vulkan, Wayland and Orbit evidence and this matched comparison. Record the llvmpipe suite as **3 passed, 3 failed** in both configurations. If acceptance requires a fully green dependency suite, that gate remains **blocked** pending a separately validated upstream version or supported LLVM combination. No production rendering change, host library modification or upstream submission was made. Phase 0.2.8 has not started.
+
+## Phase 0.2.7 scoped closeout
+
+**Scoped Orbit validation PASS.** The preserved Vulkan, Wayland, filesystem,
+software and Orbit regression evidence and the matched Mesa comparison support
+this scope. The complete dependency suite is not PASS. The selected llvmpipe
+suite remains 3 passed and 3 failed in both patched and pristine builds
+(`arit`, `conv`, `format` fail on the documented LLVM assertions).
+See [Phase 0.2.7.11 evidence](evidence/phase-0.2.7.11/).
+
+## Phase 0.2.8 physical GPU validation
+
+The authorized visible test used native Wayland on the existing Niri session.
+The Qt Quick OpenGL context returned
+`NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2`, with a separate render thread.
+Host NVIDIA driver 620.85.02 was unchanged. Niri reported DP-1 at
+2560×1440 144 Hz and HDMI-A-1 at 1920×1080 71.91 Hz. The test did not
+identify which output presented each frame. No workspace switching or
+host graphics configuration changes were made.
+
+Release build used system Qt 6.12.1 and GCC 16.2. Timing ran between
+Seyrix-Linux QEMU campaigns, with a process check before each run and during
+settling. The thermal guard peaked at 45.250 °C against the 90 °C cutoff.
+[Raw measurements](evidence/phase-0.2.8/physical.json) retain frame intervals
+and memory samples.
+
+| Measure | Result | Target or interpretation |
+| --- | --- | --- |
+| Normal idle RSS / PSS | 157.67 / 60.92 MiB | PSS ≤40 MiB missed |
+| Normal idle CPU | 0.000% of one core over 10 s | ≤0.1% met at clock-tick resolution |
+| Warm startup | 111.55–121.04 ms, median 112.18 ms | ≤200 ms met for process to ORBIT_READY |
+| Probe idle RSS / PSS | 157.98 / 61.10 MiB | PSS +0.18 MiB versus normal in separate samples |
+| 1k / 10k / 100k ready | 21 / 58 / 518 ms | First batch 6 / 42 / 405 ms |
+| Scroll frame swaps | median 5.69 ms, p95 11.24 ms, max 12.73 ms | p95 exceeds 6.94 ms at 144 Hz |
+| Resize frame swaps | median 7.15 ms, p95 13.13 ms, max 22.22 ms | p95 exceeds 6.94 ms at 144 Hz |
+| Recovery | 66.71 MiB PSS after 30 s, zero live generations and mapped bytes | +5.61 MiB against probe idle |
+| Active shutdown | clean exit | pass |
+
+The probe exercised synthetic scrolling across the 100k view and observed
+3,598,640 px maximum offset. Forty resize requests yielded three observed
+window sizes. Rapid navigation canceled the large request and reached the
+one-entry directory. The idle CPU sample showed no ticks. Qt frame swaps
+are application-side timing, with no physical scanout or input-to-photon
+measurement. The 144 Hz presentation target remains unverified and the
+measured p95 frame-swap budget was missed. Startup stops at the application's
+ready marker before the event loop, so first visible frame latency remains
+unmeasured. Normal idle and startup were sampled without the probe; navigation
+and frame results include probe overhead. The idle difference is a single
+pair of samples and cannot isolate a causal overhead estimate.
+
+Release build and CTest passed 3/3. The physical functional checks passed
+with the performance misses above. No dependency patches were deployed.
+Phase 0.2.9 has not started.
+
+Reproduce from the repository root on the authorized Wayland session, with
+no active timing-sensitive QEMU campaign. This opens visible windows and
+requires owner authorization. The fixture creation writes only under build.
+
+```sh
+cmake -S . -B build/phase028 -G Ninja -DCMAKE_BUILD_TYPE=Release
+python3 tools/thermal_guard.py -- cmake --build build/phase028 -j 6
+ctest --test-dir build/phase028 --output-on-failure
+python3 -B -c 'from pathlib import Path; from tools.measure_full_application import make_fixtures; make_fixtures(Path("build/phase028/fixtures"))'
+python3 -B tools/thermal_guard.py -- python3 -B -m tools.validate_physical_gpu \
+  build/phase028/orbit build/phase028/fixtures build/phase028/physical.json
+```

@@ -7,12 +7,15 @@
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QCryptographicHash>
 #include <QSocketNotifier>
 #include <QTextStream>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QThread>
 #include <QTimer>
 #include <functional>
@@ -22,6 +25,10 @@
 #include <cstdio>
 #include <malloc.h>
 #include <unistd.h>
+#include <chrono>
+#include <mutex>
+#include <vector>
+#include <set>
 
 struct RenderProbe {
     const quintptr guiThread = reinterpret_cast<quintptr>(QThread::currentThreadId());
@@ -29,6 +36,39 @@ struct RenderProbe {
     std::atomic<int> frames{0};
     int resizes = 0;
     int initialFrames = 0;
+    double scrollDistance = 0;
+    std::set<std::pair<int, int>> observedSizes;
+    std::mutex timingMutex;
+    bool timing = false;
+    std::chrono::steady_clock::time_point lastFrame;
+    std::vector<double> intervals;
+
+    void startTiming() {
+        std::lock_guard lock(timingMutex);
+        intervals.clear();
+        lastFrame = {};
+        timing = true;
+    }
+    void frame() {
+        ++frames;
+        std::lock_guard lock(timingMutex);
+        if (!timing) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (lastFrame != std::chrono::steady_clock::time_point{})
+            intervals.push_back(std::chrono::duration<double, std::milli>(now - lastFrame).count());
+        lastFrame = now;
+    }
+    void finishTiming(const char *operation) {
+        std::lock_guard lock(timingMutex);
+        timing = false;
+        QJsonArray samples;
+        for (double interval : intervals) samples.append(interval);
+        auto json = QJsonDocument(QJsonObject{
+            {QStringLiteral("operation"), QString::fromLatin1(operation)},
+            {QStringLiteral("intervalsMs"), samples}
+        });
+        QTextStream(stderr) << "ORBIT_TIMING " << json.toJson(QJsonDocument::Compact) << Qt::endl;
+    }
 };
 
 int main(int argc, char *argv[]) {
@@ -64,9 +104,13 @@ int main(int argc, char *argv[]) {
         if (window) {
             QObject::connect(window, &QQuickWindow::sceneGraphInitialized, &app, [render] {
                 render->renderThread = reinterpret_cast<quintptr>(QThread::currentThreadId());
+                if (auto *context = QOpenGLContext::currentContext()) {
+                    const auto *renderer = context->functions()->glGetString(GL_RENDERER);
+                    if (renderer) std::fprintf(stderr, "ORBIT_GPU %s\n", reinterpret_cast<const char *>(renderer));
+                }
             }, Qt::DirectConnection);
             QObject::connect(window, &QQuickWindow::frameSwapped, &app, [render] {
-                ++render->frames;
+                render->frame();
             }, Qt::DirectConnection);
         }
         auto firstBatch = std::make_shared<bool>(true);
@@ -105,6 +149,8 @@ int main(int argc, char *argv[]) {
             value.insert(QStringLiteral("frames"), render->frames.load());
             value.insert(QStringLiteral("resizeCount"), render->resizes);
             value.insert(QStringLiteral("resizeFrames"), render->frames.load() - render->initialFrames);
+            value.insert(QStringLiteral("observedResizeSizes"), static_cast<int>(render->observedSizes.size()));
+            value.insert(QStringLiteral("scrollDistance"), render->scrollDistance);
             value.insert(QStringLiteral("allocatorAllocatedKiB"), static_cast<qint64>(allocator.uordblks / 1024));
             value.insert(QStringLiteral("allocatorFreeKiB"), static_cast<qint64>(allocator.fordblks / 1024));
             value.insert(QStringLiteral("allocatorArenaKiB"), static_cast<qint64>(allocator.arena / 1024));
@@ -138,18 +184,41 @@ int main(int argc, char *argv[]) {
             else if (command.startsWith(QStringLiteral("FILTER "))) directoryModel.setFilter(command.mid(7));
             else if (command.startsWith(QStringLiteral("SORT "))) directoryModel.setSortField(command.mid(5));
             else if (command == QStringLiteral("RESIZE") && window) {
+                render->startTiming();
                 render->resizes = 0;
+                render->observedSizes.clear();
                 render->initialFrames = render->frames.load();
                 auto *timer = new QTimer(&app);
                 QObject::connect(timer, &QTimer::timeout, &app, [timer, window, render, report] {
                     if (render->resizes == 40) {
                         timer->deleteLater();
+                        render->finishTiming("resize");
                         (*report)("resize-complete");
                         return;
                     }
+                    render->observedSizes.emplace(window->width(), window->height());
                     window->resize((render->resizes++ % 2) ? QSize(960, 640) : QSize(800, 520));
                 });
                 timer->start(25);
+            }
+            else if (command == QStringLiteral("SCROLL") && window) {
+                render->startTiming();
+                render->scrollDistance = 0;
+                auto *timer = new QTimer(&app);
+                QObject::connect(timer, &QTimer::timeout, &app, [timer, window, render, report, step = 0]() mutable {
+                    if (step == 240) {
+                        timer->deleteLater();
+                        render->finishTiming("scroll");
+                        (*report)("scroll-complete");
+                        return;
+                    }
+                    const double position = step < 120 ? step / 119.0 : (239 - step) / 119.0;
+                    window->setProperty("validationScrollPosition", position);
+                    render->scrollDistance = std::max(render->scrollDistance,
+                        window->property("validationScrollOffset").toDouble());
+                    ++step;
+                });
+                timer->start(4);
             }
             else if (command == QStringLiteral("QUIT")) { app.quit(); return; }
             (*report)("request");

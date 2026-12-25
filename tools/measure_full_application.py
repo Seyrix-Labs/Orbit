@@ -71,6 +71,8 @@ class Probe:
         self.pending = b""
         self.events: list[dict] = []
         self.traces: list[str] = []
+        self.timings: dict[str, list[float]] = {}
+        self.renderer = ""
         self.sanitizer_reports: list[str] = []
         self.cursor = 0
         self.peak_rss, self.peak_pss = 0, 0
@@ -108,6 +110,13 @@ class Probe:
                 self.sanitizer_reports.append(line.decode(errors="replace"))
             if line.startswith(b"ORBIT_TRACE "):
                 self.traces.append(line.decode(errors="replace"))
+                continue
+            if line.startswith(b"ORBIT_GPU "):
+                self.renderer = line[len(b"ORBIT_GPU "):].decode(errors="replace")
+                continue
+            if line.startswith(b"ORBIT_TIMING "):
+                timing = json.loads(line[len(b"ORBIT_TIMING "):])
+                self.timings[timing["operation"]] = timing["intervalsMs"]
                 continue
             if line.startswith(b"ORBIT_PROBE "):
                 event = json.loads(line[len(b"ORBIT_PROBE "):])

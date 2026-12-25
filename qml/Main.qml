@@ -5,6 +5,9 @@ ApplicationWindow {
     id: window
     property int validationDisplayCount: contents.count
     property int validationDelegateCount: contents.contentItem.children.length
+    property real validationScrollPosition: 0
+    property real validationScrollOffset: contents.contentY - contents.originY
+    onValidationScrollPositionChanged: contents.contentY = contents.originY + validationScrollPosition * Math.max(0, contents.contentHeight - contents.height)
     visible: true
     width: 960
     height: 640
