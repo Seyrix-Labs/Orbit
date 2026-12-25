@@ -1,0 +1,13 @@
+# Production implementation: src/ (C++) and qml/ (QML) remain detectable.
+
+# Development automation, benchmarks, controls, and regression tests.
+/dev.py linguist-detectable=false
+/tests/** linguist-detectable=false
+/tools/** linguist-detectable=false
+
+# Generated build output is not source code.
+/build/** linguist-generated=true linguist-detectable=false
+/out/** linguist-generated=true linguist-detectable=false
+
+# Repository and engineering documentation.
+*.md linguist-documentation=true
