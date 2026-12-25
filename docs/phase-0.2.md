@@ -297,3 +297,41 @@ No applicable upstream correction exists in the inspected newer release, so no c
 ### Resource record
 
 Compilation started at 12 jobs and stayed at 12. The phase build tree peaked at about 6.0 GiB, well below the 100 GiB incremental limit. Observed available memory minimum during compilation was 38.9 GiB, above the 16 GiB floor. The highest sampled Tctl was 68.4°C, below the 90°C cutoff. No system libraries were replaced. Two timing-sensitive Seyrix-Linux runs became active during Orbit software matrix attempts. Each Orbit matrix attempt was stopped before new measurements, and active Seyrix work was left untouched. The final short probe and CTest ran in gaps between Seyrix runs.
+
+## Phase 0.2.7.9 Experimental Mesa fence correction — blocked
+
+**Baseline** `d3e6fc6e17646f4637c6060a345de6d273c9ee43`. The patch is an isolated Mesa 25.3.3 validation change. No Orbit production code, system library, rendering setting, or Qt source changed. The original instrumented Mesa build remains under `build/phase0277/`. The reviewable patch is [`patches/mesa-25.3.3/0001-llvmpipe-scene-fence-lifetime.patch`](../patches/mesa-25.3.3/0001-llvmpipe-scene-fence-lifetime.patch).
+
+### Stage A — unpatched reproduction
+
+The original instrumented lavapipe DSO in `build/phase0277/install/` was preserved. Its SHA-256 is `6fe96e24f01fd4f02ae8ccd2363b9b0ba5c3e036b03daca500ad4ad4452a045c`. The verified Mesa 25.3.3 source archive hash is `05328b3891c000e6a110a3e7321d8bfbb21631d132bf86bd3d4a8f45c535ef6b`.
+
+The existing native Wayland Vulkan draw control reproduced the same three TSan findings and shutdown SEGV. A temporary raw Vulkan control then submitted 64 offscreen triangle draws without Qt. The unpatched build reproduced the scene-fence pointer race, `mtx_destroy` report, `cnd_destroy` report, and the same TSan shutdown SEGV. The raw control source and logs remain in ignored `build/phase0279/` for this validation session.
+
+### Stage B — correction and ownership review
+
+The worker now acquires a fence reference while holding `scene->mutex`, signals through that owned reference, and releases it after the signal returns. `lp_scene_end_rasterization` uses the same scene mutex while clearing the scene-owned reference. Each raster worker therefore holds the fence alive for its signal call, including the interval after the final count makes the scene eligible for reset.
+
+The complete reference path is the scene's initial reference, the rasterizer's `last_fence` reference, query references where present, and one temporary reference per raster worker. The worker drops its temporary reference after signalling. Existing scene, rasterizer, and query releases remain in place. The worker adds no shared global lock.
+
+The review also found that `lp_fence_signalled` reads the completion count without the mutex used by `lp_fence_signal`. The patch adds a short lock around that read. This makes completion status use the same synchronization object as count updates.
+
+The patched Mesa build uses the existing Clang/LLVM 23.1.7 TSan build and a separate Mesa source, build, and install tree under `build/phase0279/`. The patched DSO SHA-256 is `46008fb18eb5a7febfc09c71f1b3a2a56cfb1873f1f006d18e431c6f8d7485cb`. The 25.3.3 correction builds successfully. The retained Mesa 26.3.3 archive hash is `36d5dd6f96244ceb3ab27e93cd20da63c8c57800151d032955d4d7adc81df025`. Its available source still reads `scene->fence` in `rasterize_scene` and clears it in `lp_scene_end_rasterization` without a shared handoff.
+
+### Stage C — validation
+
+The unpatched Wayland control reports the original three races. The patched Wayland draw run and the raw Vulkan draw run emitted zero TSan race reports. The raw run completed 64 submissions, returned successfully from `vkQueueWaitIdle`, and destroyed its device. Both patched Vulkan runs then failed during shutdown with a TSan SEGV. The SEGV also occurs in Vulkan Quick controls without the rectangle. The Wayland software control completed all eight windows and 320 resizes with zero reports and a clean exit.
+
+The raw Vulkan device create/destroy control with no submitted work exited cleanly on both Mesa builds. The raw drawing control reaches device destruction on both builds and then hits the shutdown SEGV. This isolates the crash from Qt and associates it with the submitted-rendering shutdown path. Its cause is unresolved. The TSan SEGV remains a blocker even though fence, mutex, and condition-variable race reports disappear on the patched run.
+
+The synchronized detector control and deliberate-race control each passed three repetitions. The other retained wait-condition, thread-pool, and queued-delivery controls also passed three repetitions. No TSan suppression was added.
+
+The required ten consecutive clean patched Vulkan executions were not achieved because the patched executions still fail during TSan shutdown. A full Mesa test suite, explicit image readback, and a completed fence create/destroy balance check were not run. Source-level review confirms a temporary fence reference is acquired before each worker signal and released after it, with the existing scene, rasterizer, and query references retained. Dynamic fence reference balance remains unverified. Orbit Vulkan concurrency tests were not run because the independent graphics controls did not pass. Existing filesystem, software-rendering, and memory-recovery results remain unchanged. Phase 0.2.8 was not started.
+
+### Resource record
+
+The separate Mesa build used eight jobs. The thermal guard reported a 57.75°C peak. Mid-build and post-build available-memory samples were 50.2 GiB and 50.6 GiB. The retained `build/` tree measured about 31 GiB at closeout, below the 50 GiB limit. No system libraries were replaced. A later Seyrix-Linux QEMU acceptance run became active during shutdown investigation. It was left untouched, and timing-sensitive tests were paused while it ran.
+
+### Upstream assessment
+
+The small patch is a plausible upstream candidate after its validation is complete. It is not suitable for submission now because the TSan shutdown SEGV remains unexplained, the ten-run acceptance gate failed, the dynamic fence reference balance is unverified, and the Mesa test suite was not run. Mesa's current guidance calls for testing, a GitLab merge request, contributor-authored communication, and disclosure of AI involvement where applicable. A future submission would need those steps and an upstream review. See the [Mesa submitting patches guidance](https://docs.mesa3d.org/submittingpatches.html).

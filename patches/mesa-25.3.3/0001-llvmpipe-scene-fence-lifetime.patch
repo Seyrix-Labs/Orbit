@@ -1,0 +1,28 @@
+--- a/src/gallium/drivers/llvmpipe/lp_rast.c
++++ b/src/gallium/drivers/llvmpipe/lp_rast.c
+@@ -1057,0 +1058,7 @@
++   struct lp_fence *fence = NULL;
++
++   /* Serialize the handoff with scene reset, and take worker ownership. */
++   mtx_lock(&scene->mutex);
++   lp_fence_reference(&fence, scene->fence);
++   mtx_unlock(&scene->mutex);
++
+@@ -1098,3 +1105,3 @@
+-   if (scene->fence) {
+-      lp_fence_signal(scene->fence);
+-   }
++   if (fence)
++      lp_fence_signal(fence);
++   lp_fence_reference(&fence, NULL);
+--- a/src/gallium/drivers/llvmpipe/lp_fence.c
++++ b/src/gallium/drivers/llvmpipe/lp_fence.c
+@@ -179,2 +179,6 @@
+-   if (f->type == LP_FENCE_TYPE_SW)
+-      return f->count == f->rank;
++   if (f->type == LP_FENCE_TYPE_SW) {
++      mtx_lock(&f->mutex);
++      bool signalled = f->count == f->rank;
++      mtx_unlock(&f->mutex);
++      return signalled;
++   }
