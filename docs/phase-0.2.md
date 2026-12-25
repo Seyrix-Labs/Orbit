@@ -213,3 +213,13 @@ All 15 sanitizer controls passed again, and the instrumented filesystem CTest pa
 ## Phase 0.2.7.4 upstream concurrency remediation and backend isolation — BLOCKED
 
 **Date:** 2026-12-23. Re-reviewed the 0.2.7.3 stacks and retained Qt source. The Qt lock-order, Wayland geometry/decoration, and event-dispatcher findings remain confirmed framework defects. GLib remains an instrumentation limitation; two llvmpipe fence reports remain unresolved because Mesa is uninstrumented. No verified applicable upstream correction was available to test without introducing a maintained third-party patch stack. Existing standalone controls validate offscreen and native Wayland software scene graphs only. OpenGL is blocked, Vulkan is unvalidated, and the full Orbit graphical matrix was not run. Thermal-zone temperature is unreadable in this environment, preventing required 90°C-cutoff monitoring for longer stress work. Detailed classification and limits are in [performance.md](performance.md#phase-0274-upstream-concurrency-remediation-and-backend-isolation--blocked). No production or system changes were made. Phase 0.2.8 was not started.
+
+## Phase 0.2.7.5 alternative backend validation
+
+**Dates:** 2026-12-24–25 UTC. **Baseline:** `98dc5d891eec336e78d0091229523685fc75d2f4`.
+
+Native Wayland software passes the scoped Orbit graphical matrix. Three fresh instrumented processes each completed 219 transitions and 100 large round trips. A supplemental run exercised resizing during navigation and cancellation. Each run verified the software API, GUI-thread rendering, content hashes, monitoring, history bounds, shutdown and memory recovery. Final empty PSS changes were +1,253, +2,931 and −2,152 KiB. Live generation counts and mapped bytes returned to zero.
+
+Vulkan through Mesa lavapipe rendered on both basic and threaded loops. Empty-window controls passed with the original Qt D-Bus configuration, but a drawing control and Orbit reported driver-side races. Vulkan acceptance is **BLOCKED**. The full Orbit workload was exercised and its sanitizer failures remain failures. Driver ownership remains unresolved because Mesa is uninstrumented. The earlier OpenGL findings remain unresolved.
+
+Filesystem TSan controls and CTest passed in both Qt configurations. No filesystem implementation, permanent rendering choice, system dependency or Qt/Mesa source patch was changed. Thermal monitoring used the readable `k10temp` Tctl hwmon sensor with a 90°C cutoff. See [performance.md](performance.md#phase-0275-alternative-backend-validation) for scope, evidence and limitations. Phase 0.2.8 was not started.

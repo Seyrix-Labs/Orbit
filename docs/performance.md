@@ -627,3 +627,93 @@ The prior controls independently validate Qt offscreen software and native Wayla
 The requested full Orbit graphical concurrency matrix and repeated hardware-capable controls were not run. This environment exposes no readable thermal-zone sensor, so the required quiet thermal monitoring and 90°C cutoff cannot be enforced during a sustained compilation or graphical stress run. The existing instrumented Qt tree was not changed, and no system library, desktop setting, or permanent Orbit backend setting was modified. Scoped software-control results remain limited to the Phase 0.2.7.3 independent lifecycle controls; they are not full Orbit scoped acceptance.
 
 **Acceptance: BLOCKED, not PASS.** Qt upstream findings remain confirmed, Mesa fence ownership remains unresolved, Vulkan is unvalidated, and the full Orbit matrix was not executed. Complete remediation appears to require third-party Qt and possibly Mesa patch maintenance; stop here for engineering direction before starting that work. Phase 0.2.8 physical GPU acceptance was not started.
+
+## Phase 0.2.7.5 alternative backend validation
+
+**Dates:** 2026-12-24–25 UTC. **Baseline:** `98dc5d891eec336e78d0091229523685fc75d2f4`.
+
+### Thermal and isolation
+
+The current host exposes no `thermal_zone*` entries. It does expose `k10temp` under `/sys/class/hwmon`, with a readable and changing `Tctl` input. The host is an AMD Ryzen 9 5900X. The previous phase recorded the missing thermal-zone reading and did not record hwmon readings. Read-only kernel journals for the preceding boots show the same CPU and no relevant driver failure. The thermal-zone-only observation therefore cannot establish that CPU telemetry was unavailable through hwmon at the time. The historical cause remains unproven.
+
+`tools/thermal_guard.py` discovers Tctl by sensor name and label, fails closed on missing readings, stops the command group at 90°C, and checks the repository build tree against 50 GiB. The isolated builds reached a monitored peak of 81.125°C. The build tree was about 24 GiB. The long software command's original guard session ended while its child continued. Monitoring was reattached to that process group, with a peak of 58°C afterward. Continuous coverage during the brief handover cannot be certified. A SIGTERM handler now cleans up the command group when the guard is stopped.
+
+All graphical runs used a private headless Weston/Pixman compositor and native Wayland. No host workspace, system dependency or graphics configuration was changed. The Vulkan runs used the installed Mesa lavapipe ICD. The host Vulkan loader also enumerated an NVIDIA RTX 5070 Ti. Physical GPU rendering remains outside this phase.
+
+### Qt and runtime
+
+The original instrumented Qt 6.12.1 prefix was reused for software. Its Vulkan feature was off because the original configure did not find Vulkan headers. The Vulkan variant was built from the existing Qt Base, Shader Tools and Declarative sources under `build/phase0275/vulkan/`. Comparing those source files with the retained archives found no content differences. No Qt or Mesa source patch was added. Vulkan-Headers 1.4.309 was staged inside the repository from the [Khronos release archive](https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.309.tar.gz), SHA-256 `437925ada160d86ed763d29dcb9318c1bb0d024d7deaf77bc7c170b8eb6b6f10`.
+
+Both builds use Clang 23 and TSan. The new Qt Base build initially enabled D-Bus by default and both Vulkan lifecycle controls reported a libdbus lock-order inversion. A private session bus reproduced it. Matching the original Qt build's `FEATURE_dbus=OFF` removed that configuration difference. The Vulkan variant also omits unused Qt Widgets, SQL and PrintSupport. The failed D-Bus control logs remain under `build/phase0275/vulkan-private-*-control.log`.
+
+The Qt feature caches confirmed Vulkan and TSan enabled in the new build. The Orbit binary contains `__tsan_init` from the linked Clang runtime, and Qt libraries reference TSan instrumentation. The software process maps resolved Qt and the Wayland plugin to the original prefix. Vulkan process maps resolved them to the new prefix and loaded `/usr/lib/libvulkan.so.1.4.370` and `/usr/lib/libvulkan_lvp.so`. The system driver itself is uninstrumented. No sanitizer suppression was used.
+
+### Scoped results
+
+| Configuration | Result |
+| --- | --- |
+| Native Wayland software, basic | **PASS** for the tested Orbit matrix. Three fresh processes each completed 219 transitions, 100 round trips and 40 resizes. A supplemental run completed 23 transitions with resize overlapping navigation and cancellation. Qt reported software and GUI-thread rendering. |
+| Vulkan lavapipe, basic and threaded | **BLOCKED** for sanitizer acceptance. Empty-window controls each completed eight lifetimes and 320 resizes cleanly. The threaded control confirmed a separate render thread. Drawing a rectangle in the independent control reproduced driver-side races in both loops. |
+| OpenGL | **BLOCKED**, unchanged. The Phase 0.2.7.3–0.2.7.4 Qt lock-order, Wayland geometry/decoration and dispatcher findings remain confirmed. GLib instrumentation and the llvmpipe fence reports remain unresolved. |
+
+Software final empty PSS changes after 30 seconds were +1,253, +2,931 and −2,152 KiB. Sampled peak PSS was 322,269, 323,748 and 318,636 KiB. All final live generation counts and mapped bytes were zero. Content hashes, model/QML agreement, sorting/filtering, history, cancellation, monitoring and active-work shutdown passed. These TSan results do not replace the earlier non-sanitized allocator measurements. In particular, `mallinfo2` returned zero under TSan and cannot establish allocator retention.
+
+All three full Vulkan Orbit runs completed 221 transitions and 100 large round trips each. They confirmed Vulkan, a separate render thread and 88–97 resize frames. Final empty PSS changes were −77,089, −16,923 and −72,415 KiB. All final live generation counts and mapped bytes were zero. Every full run exited 66 for TSan findings. The active-work shutdown check also exited 66. Vulkan functional and recovery checks passed for the completed workloads, but **sanitizer acceptance is blocked**.
+
+The shorter Orbit reproduction captured complete stacks under `build/phase0275/vulkan-short-tsan.*`. The standalone drawing control reproduced mutex/condition-variable destruction against lavapipe worker operations in `libvulkan_lvp.so` in both loops. Further reports involved driver-internal memcpy and LLVM string comparisons. The driver build ID was `0c8fab316b3efce3a641368098617d3861e7c536`. These stacks do not identify an Orbit access. Uninstrumented driver internals prevent proving the ownership protocol or dismissing the reports. Full-run stacks are in `build/phase0275/vulkan-full-tsan.*`.
+
+The shorter reproduction's final startup watchdog expired while other validation processes were running. That attempt is excluded from shutdown acceptance. The subsequent full run reached active-work shutdown and retained its sanitizer failure.
+
+### Reproduction
+
+Run from the repository root. The existing verified Qt source archives and original prefix are described in Phase 0.2.7.2. The following commands show the Vulkan build configuration. Use the matching local Clang and the staged headers.
+
+```sh
+VP="$PWD/build/phase0275/vulkan"
+VH="$PWD/build/phase0275/Vulkan-Headers-1.4.309/include"
+SRC="$PWD/build/tsan-qt"
+python3 tools/thermal_guard.py -- cmake -S "$SRC/qtbase-everywhere-src-6.12.1" \
+  -B "$VP/base" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_INSTALL_PREFIX="$VP/prefix" -DFEATURE_sanitize_thread=ON \
+  -DFEATURE_vulkan=ON -DFEATURE_dbus=OFF -DFEATURE_widgets=OFF \
+  -DFEATURE_sql=OFF -DFEATURE_printsupport=OFF -DQT_BUILD_TESTS=OFF \
+  -DQT_BUILD_EXAMPLES=OFF -DVulkan_INCLUDE_DIR="$VH" \
+  -DVulkan_LIBRARY=/usr/lib/libvulkan.so
+python3 tools/thermal_guard.py -- cmake --build "$VP/base" --target install -j 4
+for module in shadertools declarative; do
+  python3 tools/thermal_guard.py -- cmake -S "$SRC/qt${module}-everywhere-src-6.12.1" \
+    -B "$VP/$module" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug \
+    -DCMAKE_PREFIX_PATH="$VP/prefix" -DCMAKE_INSTALL_PREFIX="$VP/prefix" \
+    -DFEATURE_sanitize_thread=ON -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF \
+    -DVulkan_INCLUDE_DIR="$VH" -DCMAKE_CXX_FLAGS="-I$VH"
+  python3 tools/thermal_guard.py -- cmake --build "$VP/$module" --target install -j 4
+done
+python3 tools/thermal_guard.py -- cmake -S . -B "$VP/orbit" -G Ninja \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_PREFIX_PATH="$VP/prefix" -DVulkan_INCLUDE_DIR="$VH" \
+  -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -I$VH" \
+  -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread \
+  -DORBIT_BUILD_TSAN_CONTROLS=ON
+python3 tools/thermal_guard.py -- cmake --build "$VP/orbit" -j 4
+```
+
+Use the original prefix for software and the new prefix for Vulkan. The graphical script starts its own private compositor. Set a private D-Bus session, runtime directory and cache inside the repository. For example
+
+```sh
+export LD_LIBRARY_PATH="$VP/prefix/lib" QT_PLUGIN_PATH="$VP/prefix/plugins"
+export QML2_IMPORT_PATH="$VP/prefix/qml"
+export XDG_CACHE_HOME="$PWD/build/phase0275/cache"
+export TMPDIR="$PWD/build/phase0275/runtime-vulkan"
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$TMPDIR/no-system-bus"
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json MESA_SHADER_CACHE_DISABLE=true
+export TSAN_OPTIONS="halt_on_error=0:exitcode=66:second_deadlock_stack=1:log_path=$PWD/build/phase0275/tsan"
+unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+python3 tools/thermal_guard.py -- dbus-run-session -- \
+  python3 tools/measure_full_application.py "$VP/orbit/orbit" \
+  --fixtures "$PWD/build/phase0275/fixtures" --runs 3 --roundtrips 100 \
+  --backend vulkan --qt-prefix "$VP/prefix"
+```
+
+Create the private runtime directory with mode 0700 first. For software omit `--backend vulkan` and use the original prefix and executable. The standalone `orbit_quick_lifecycle_control` takes `software`, `vulkan-basic` or `vulkan` and optionally `draw`. Run it against the private compositor with `QT_QPA_PLATFORM=wayland`, `QSG_RHI_BACKEND=vulkan` and `QSG_RENDER_LOOP=basic|threaded` for Vulkan. For software set `QT_QUICK_BACKEND=software` and `QSG_RENDER_LOOP=basic`. Set `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` to the private compositor socket and directory.
+
+All 15 sanitizer controls passed for each prefix. Filesystem and smoke CTest passed in both configurations, and the validation-tool unit tests passed. Raw outputs are retained in the ignored `build/phase0275/` tree. No Phase 0.2.8 work was started.

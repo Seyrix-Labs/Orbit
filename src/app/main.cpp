@@ -11,13 +11,25 @@
 #include <QSocketNotifier>
 #include <QTextStream>
 #include <QPointer>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
+#include <QThread>
 #include <QTimer>
 #include <functional>
 #include <algorithm>
+#include <atomic>
 #include <QDebug>
 #include <cstdio>
 #include <malloc.h>
 #include <unistd.h>
+
+struct RenderProbe {
+    const quintptr guiThread = reinterpret_cast<quintptr>(QThread::currentThreadId());
+    std::atomic<quintptr> renderThread{0};
+    std::atomic<int> frames{0};
+    int resizes = 0;
+    int initialFrames = 0;
+};
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -47,8 +59,18 @@ int main(int argc, char *argv[]) {
             *lastBeat = now;
         });
         QPointer<QObject> root = engine.rootObjects().first();
+        auto render = std::make_shared<RenderProbe>();
+        auto *window = qobject_cast<QQuickWindow *>(root.data());
+        if (window) {
+            QObject::connect(window, &QQuickWindow::sceneGraphInitialized, &app, [render] {
+                render->renderThread = reinterpret_cast<quintptr>(QThread::currentThreadId());
+            }, Qt::DirectConnection);
+            QObject::connect(window, &QQuickWindow::frameSwapped, &app, [render] {
+                ++render->frames;
+            }, Qt::DirectConnection);
+        }
         auto firstBatch = std::make_shared<bool>(true);
-        auto report = std::make_shared<std::function<void(const char *)>>([&, root, clock, maxDelay](const char *event) {
+        auto report = std::make_shared<std::function<void(const char *)>>([&directoryModel, root, clock, maxDelay, render, window](const char *event) {
             QByteArray names;
             QElapsedTimer hashTimer;
             hashTimer.start();
@@ -77,6 +99,12 @@ int main(int argc, char *argv[]) {
                               {QStringLiteral("validationHashMs"), hashTimer.elapsed()},
                               {QStringLiteral("error"), directoryModel.errorString()}};
             const auto allocator = mallinfo2();
+            value.insert(QStringLiteral("graphicsApi"), window ? int(window->rendererInterface()->graphicsApi()) : -1);
+            value.insert(QStringLiteral("renderThread"), render->renderThread == 0 ? QStringLiteral("unknown")
+                         : render->renderThread == render->guiThread ? QStringLiteral("same") : QStringLiteral("separate"));
+            value.insert(QStringLiteral("frames"), render->frames.load());
+            value.insert(QStringLiteral("resizeCount"), render->resizes);
+            value.insert(QStringLiteral("resizeFrames"), render->frames.load() - render->initialFrames);
             value.insert(QStringLiteral("allocatorAllocatedKiB"), static_cast<qint64>(allocator.uordblks / 1024));
             value.insert(QStringLiteral("allocatorFreeKiB"), static_cast<qint64>(allocator.fordblks / 1024));
             value.insert(QStringLiteral("allocatorArenaKiB"), static_cast<qint64>(allocator.arena / 1024));
@@ -94,7 +122,7 @@ int main(int argc, char *argv[]) {
             if (directoryModel.state() != QLatin1String("loading")) beatTimer->stop();
         });
         auto *input = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, &app);
-        QObject::connect(input, &QSocketNotifier::activated, &app, [&, input, report, firstBatch] {
+        QObject::connect(input, &QSocketNotifier::activated, &app, [&app, &directoryModel, input, report, firstBatch, render, window, heartbeat, lastBeat, beatTimer] {
             input->setEnabled(false);
             QTextStream in(stdin);
             const QString command = in.readLine();
@@ -109,6 +137,20 @@ int main(int argc, char *argv[]) {
             }
             else if (command.startsWith(QStringLiteral("FILTER "))) directoryModel.setFilter(command.mid(7));
             else if (command.startsWith(QStringLiteral("SORT "))) directoryModel.setSortField(command.mid(5));
+            else if (command == QStringLiteral("RESIZE") && window) {
+                render->resizes = 0;
+                render->initialFrames = render->frames.load();
+                auto *timer = new QTimer(&app);
+                QObject::connect(timer, &QTimer::timeout, &app, [timer, window, render, report] {
+                    if (render->resizes == 40) {
+                        timer->deleteLater();
+                        (*report)("resize-complete");
+                        return;
+                    }
+                    window->resize((render->resizes++ % 2) ? QSize(960, 640) : QSize(800, 520));
+                });
+                timer->start(25);
+            }
             else if (command == QStringLiteral("QUIT")) { app.quit(); return; }
             (*report)("request");
             input->setEnabled(true);

@@ -14,6 +14,10 @@ import tempfile
 import time
 
 
+class SanitizerFailure(RuntimeError):
+    pass
+
+
 def memory(pid: int) -> tuple[int, int]:
     values = {}
     for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
@@ -32,6 +36,16 @@ def threads(pid: int) -> int:
         if line.startswith("Threads:"):
             return int(line.split()[1])
     raise RuntimeError("process thread count is unavailable")
+
+
+def loaded_graphics_libraries(pid: int) -> list[str]:
+    paths = set()
+    for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
+        fields = line.split()
+        if len(fields) >= 6 and any(name in fields[-1] for name in
+                                    ("libQt6", "libqwayland", "libvulkan", "libgallium", "libnvidia")):
+            paths.add(fields[-1])
+    return sorted(paths)
 
 
 def cpu_ticks(pid: int) -> int:
@@ -57,6 +71,7 @@ class Probe:
         self.pending = b""
         self.events: list[dict] = []
         self.traces: list[str] = []
+        self.sanitizer_reports: list[str] = []
         self.cursor = 0
         self.peak_rss, self.peak_pss = 0, 0
         self.peak_anon = 0
@@ -89,6 +104,8 @@ class Probe:
                     raise RuntimeError(f"Orbit closed diagnostics with {self.process.poll()}")
                 self.pending += chunk
             line, self.pending = self.pending.split(b"\n", 1)
+            if b"ThreadSanitizer" in line:
+                self.sanitizer_reports.append(line.decode(errors="replace"))
             if line.startswith(b"ORBIT_TRACE "):
                 self.traces.append(line.decode(errors="replace"))
                 continue
@@ -116,6 +133,22 @@ class Probe:
         self.process.stdin.write((command + "\n").encode())
         self.process.stdin.flush()
         return self.wait(lambda event: event["event"] == "request")
+
+    def finish(self) -> None:
+        if self.process.poll() is None:
+            self.process.stdin.write(b"QUIT\n")
+            self.process.stdin.flush()
+        try:
+            _, tail = self.process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.communicate()
+            raise
+        if self.process.returncode == 66 or self.sanitizer_reports or b"ThreadSanitizer" in self.pending + tail:
+            raise SanitizerFailure(f"Orbit sanitizer failure: {self.process.returncode}, "
+                                   f"{self.sanitizer_reports}, {(self.pending + tail).decode(errors='replace')}")
+        if self.process.returncode != 0:
+            raise RuntimeError(f"Orbit shutdown failed: {self.process.returncode}")
 
     def navigate(self, path: Path, count: int) -> tuple[int, int]:
         requested = self.command("NAV " + str(path))
@@ -203,7 +236,10 @@ def main() -> None:
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--idle-seconds", type=int, default=30)
     parser.add_argument("--roundtrips", type=int, default=100)
+    parser.add_argument("--backend", choices=("software", "vulkan"), default="software")
+    parser.add_argument("--qt-prefix", type=Path)
     args = parser.parse_args()
+    sanitizer_failures = []
     executable = args.executable.resolve()
     fixtures = make_fixtures(args.fixtures.resolve())
     runtime = Path(tempfile.mkdtemp(prefix="orbit-phase025-", dir=executable.parent))
@@ -222,9 +258,14 @@ def main() -> None:
         if not (runtime / socket).exists():
             raise RuntimeError("private Weston socket did not appear")
         env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY"}}
+        for key in ("QT_QUICK_BACKEND", "QSG_RHI_BACKEND", "QSG_RENDER_LOOP"):
+            env.pop(key, None)
         env.update(XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=socket,
-                   QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software",
-                   ORBIT_VALIDATION_TRACE="1")
+                   QT_QPA_PLATFORM="wayland", ORBIT_VALIDATION_TRACE="1")
+        if args.backend == "software":
+            env.update(QT_QUICK_BACKEND="software", QSG_RENDER_LOOP="basic")
+        else:
+            env.update(QSG_RHI_BACKEND="vulkan", QSG_RENDER_LOOP="threaded")
         for trial in range(1, args.runs + 1):
             probe = Probe(executable, env)
             try:
@@ -343,6 +384,32 @@ def main() -> None:
                     raise AssertionError(f"in-flight delete was not displayed: {removed}")
                 result["monitoring"] = [observed["rows"], removed["rows"]]
                 result["transitions"] += 1
+                resize_start = len(probe.events)
+                probe.command("RESIZE")
+                resize_navigation = probe.command("NAV " + str(fixtures[100000]))
+                probe.command("NAV " + str(fixtures[1000]))
+                resized_ready = probe.wait(lambda e: e["state"] == "ready" and e["path"] == str(fixtures[1000]))
+                if resized_ready["rows"] != 1000 or resized_ready["nameHash"] != contents_hash(fixtures[1000]):
+                    raise AssertionError(f"resize/navigation content mismatch: {resized_ready}")
+                rendering = next((e for e in probe.events[resize_start:] if e["event"] == "resize-complete"), None)
+                if rendering is None:
+                    rendering = probe.wait(lambda e: e["event"] == "resize-complete", 60)
+                expected_api = 1 if args.backend == "software" else 5
+                expected_thread = "same" if args.backend == "software" else "separate"
+                if (rendering["graphicsApi"] != expected_api or rendering["renderThread"] != expected_thread or
+                    rendering["resizeCount"] != 40 or rendering["resizeFrames"] < 2 or
+                    rendering["ms"] <= resize_navigation["ms"]):
+                    raise AssertionError(f"unexpected renderer or resize behavior: {rendering}")
+                result["rendering"] = {key: rendering[key] for key in
+                                       ("graphicsApi", "renderThread", "resizeCount", "resizeFrames")}
+                result["transitions"] += 2
+                libraries = loaded_graphics_libraries(probe.process.pid)
+                if args.qt_prefix:
+                    for library in libraries:
+                        if "libQt6" in library or "libqwayland" in library:
+                            if not Path(library).is_relative_to(args.qt_prefix.resolve()):
+                                raise AssertionError(f"Qt library outside isolated prefix: {library}")
+                result["loaded_graphics_libraries"] = libraries
                 probe.navigate(fixtures[0], 0)
                 result["transitions"] += 1
                 time.sleep(30)
@@ -355,6 +422,10 @@ def main() -> None:
                 result["final_model"] = {key: probe.events[-1][key] for key in
                                           ("historySize", "historyIndex", "liveGenerationCount",
                                            "liveGenerationMappedBytes")}
+                if (result["memory_kib"]["Pss"] - result["empty_baseline_memory_kib"]["Pss"] > 10 * 1024 or
+                    result["final_model"]["liveGenerationCount"] != 0 or
+                    result["final_model"]["liveGenerationMappedBytes"] != 0):
+                    raise AssertionError(f"memory recovery failed: {result['memory_kib']}, {result['final_model']}")
                 if result["transitions"] < 20:
                     raise AssertionError(f"only {result['transitions']} transitions")
                 stages = {line.split("stage=", 1)[1].split()[0] for line in probe.traces}
@@ -368,18 +439,23 @@ def main() -> None:
                 print(json.dumps({"run": trial, "uninstrumented_idle": measure_uninstrumented_idle(
                     executable, env, args.idle_seconds)}, sort_keys=True), flush=True)
             finally:
-                if probe.process.poll() is None:
-                    probe.process.stdin.write(b"QUIT\n")
-                    probe.process.stdin.flush()
-                    probe.process.wait(timeout=10)
+                try:
+                    probe.finish()
+                except SanitizerFailure as failure:
+                    sanitizer_failures.append(f"run {trial}: {failure}")
         # Shutdown during an active 100k request.
         probe = Probe(executable, env)
-        probe.wait(lambda e: e["state"] == "ready", 30)
-        probe.command("NAV " + str(fixtures[100000]))
-        probe.process.stdin.write(b"QUIT\n")
-        probe.process.stdin.flush()
-        probe.process.wait(timeout=10)
-        print("active-work shutdown: pass", flush=True)
+        try:
+            probe.wait(lambda e: e["state"] == "ready", 30)
+            probe.command("NAV " + str(fixtures[100000]))
+        finally:
+            try:
+                probe.finish()
+                print("active-work shutdown: pass", flush=True)
+            except SanitizerFailure as failure:
+                sanitizer_failures.append(f"active-work shutdown: {failure}")
+        if sanitizer_failures:
+            raise SanitizerFailure("\n".join(sanitizer_failures))
     finally:
         weston.terminate()
         try:
