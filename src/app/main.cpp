@@ -1,4 +1,5 @@
 #include "filesystem/directory_model.h"
+#include "../../tools/frame_stages.h"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -101,6 +102,7 @@ int main(int argc, char *argv[]) {
         QPointer<QObject> root = engine.rootObjects().first();
         auto render = std::make_shared<RenderProbe>();
         auto *window = qobject_cast<QQuickWindow *>(root.data());
+        auto stages = window ? FrameStages::attach(window) : std::shared_ptr<FrameStages>{};
         if (window) {
             QObject::connect(window, &QQuickWindow::sceneGraphInitialized, &app, [render] {
                 render->renderThread = reinterpret_cast<quintptr>(QThread::currentThreadId());
@@ -143,6 +145,8 @@ int main(int argc, char *argv[]) {
                               {QStringLiteral("validationHashMs"), hashTimer.elapsed()},
                               {QStringLiteral("error"), directoryModel.errorString()}};
             const auto allocator = mallinfo2();
+            value.insert(QStringLiteral("width"), window ? window->width() : 0);
+            value.insert(QStringLiteral("height"), window ? window->height() : 0);
             value.insert(QStringLiteral("graphicsApi"), window ? int(window->rendererInterface()->graphicsApi()) : -1);
             value.insert(QStringLiteral("renderThread"), render->renderThread == 0 ? QStringLiteral("unknown")
                          : render->renderThread == render->guiThread ? QStringLiteral("same") : QStringLiteral("separate"));
@@ -168,7 +172,7 @@ int main(int argc, char *argv[]) {
             if (directoryModel.state() != QLatin1String("loading")) beatTimer->stop();
         });
         auto *input = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, &app);
-        QObject::connect(input, &QSocketNotifier::activated, &app, [&app, &directoryModel, input, report, firstBatch, render, window, heartbeat, lastBeat, beatTimer] {
+        QObject::connect(input, &QSocketNotifier::activated, &app, [&app, &directoryModel, input, report, firstBatch, render, window, stages, heartbeat, lastBeat, beatTimer] {
             input->setEnabled(false);
             QTextStream in(stdin);
             const QString command = in.readLine();
@@ -183,15 +187,33 @@ int main(int argc, char *argv[]) {
             }
             else if (command.startsWith(QStringLiteral("FILTER "))) directoryModel.setFilter(command.mid(7));
             else if (command.startsWith(QStringLiteral("SORT "))) directoryModel.setSortField(command.mid(5));
+            else if (command == QStringLiteral("STAGES_START") && stages) stages->start();
+            else if (command.startsWith(QStringLiteral("STAGES_STOP ")) && stages)
+                reportStages(command.mid(12).toLatin1().constData(), stages);
+            else if (command == QStringLiteral("PACE") && window) {
+                stages->start();
+                auto *connection = new QMetaObject::Connection;
+                *connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, &QQuickWindow::update,
+                                                Qt::QueuedConnection);
+                window->update();
+                QTimer::singleShot(2000, &app, [connection, stages, report] {
+                    QObject::disconnect(*connection);
+                    delete connection;
+                    reportStages("pace", stages);
+                    (*report)("pace-complete");
+                });
+            }
             else if (command == QStringLiteral("RESIZE") && window) {
+                stages->start();
                 render->startTiming();
                 render->resizes = 0;
                 render->observedSizes.clear();
                 render->initialFrames = render->frames.load();
                 auto *timer = new QTimer(&app);
-                QObject::connect(timer, &QTimer::timeout, &app, [timer, window, render, report] {
+                QObject::connect(timer, &QTimer::timeout, &app, [timer, window, render, stages, report] {
                     if (render->resizes == 40) {
                         timer->deleteLater();
+                        reportStages("resize", stages);
                         render->finishTiming("resize");
                         (*report)("resize-complete");
                         return;
@@ -202,12 +224,14 @@ int main(int argc, char *argv[]) {
                 timer->start(25);
             }
             else if (command == QStringLiteral("SCROLL") && window) {
+                stages->start();
                 render->startTiming();
                 render->scrollDistance = 0;
                 auto *timer = new QTimer(&app);
-                QObject::connect(timer, &QTimer::timeout, &app, [timer, window, render, report, step = 0]() mutable {
+                QObject::connect(timer, &QTimer::timeout, &app, [timer, window, render, stages, report, step = 0]() mutable {
                     if (step == 240) {
                         timer->deleteLater();
+                        reportStages("scroll", stages);
                         render->finishTiming("scroll");
                         (*report)("scroll-complete");
                         return;

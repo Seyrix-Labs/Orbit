@@ -26,6 +26,12 @@ add_library(orbit_filesystem
 target_link_libraries(orbit_filesystem PUBLIC Qt6::Core)
 target_include_directories(orbit_filesystem PUBLIC src)
 
+# Standalone control for matched physical GPU measurements.
+if(ORBIT_BUILD_APP)
+    add_executable(orbit_quick_pacing_control EXCLUDE_FROM_ALL tools/qt_quick_pacing_control.cpp)
+    target_link_libraries(orbit_quick_pacing_control PRIVATE Qt6::Gui Qt6::Quick)
+endif()
+
 add_executable(orbit_memory_benchmark EXCLUDE_FROM_ALL tools/measure_directory_memory.cpp)
 target_link_libraries(orbit_memory_benchmark PRIVATE orbit_filesystem)
 

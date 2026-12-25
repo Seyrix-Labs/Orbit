@@ -1,0 +1,967 @@
+[
+  {
+    "run": 1,
+    "renderer": "NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "orbit_size": [
+      1280,
+      1412
+    ],
+    "orbit_memory": {
+      "process_kib": {
+        "Rss": 161292,
+        "Pss": 61609,
+        "Pss_Anon": 32900,
+        "Pss_File": 28699,
+        "Threads": 7
+      },
+      "mapping_pss_kib": {
+        "anonymous_other": 12888,
+        "other_files": 9732,
+        "orbit_files": 268,
+        "heap": 7724,
+        "qt": 12924,
+        "graphics_libraries": 17903
+      },
+      "gpu_process_memory": "36 MiB"
+    },
+    "orbit_output": {
+      "output": "DP-1",
+      "width": 2560,
+      "height": 1440,
+      "refresh_millihz": 144000
+    },
+    "idle": {
+      "swap": {
+        "count": 0
+      },
+      "sync": {
+        "count": 0
+      },
+      "render_cpu": {
+        "count": 0
+      },
+      "gpu": {
+        "count": 0
+      },
+      "over_budget": 0,
+      "missed_intervals": 0,
+      "missed_ratio": null
+    },
+    "orbit_pace": {
+      "swap": {
+        "count": 265,
+        "p50_ms": 6.904234,
+        "p95_ms": 8.495109,
+        "p99_ms": 8.860775,
+        "max_ms": 9.221371
+      },
+      "sync": {
+        "count": 266,
+        "p50_ms": 0.00055,
+        "p95_ms": 0.00102,
+        "p99_ms": 0.0014,
+        "max_ms": 0.00153
+      },
+      "render_cpu": {
+        "count": 266,
+        "p50_ms": 0.030549,
+        "p95_ms": 0.056599,
+        "p99_ms": 0.06514,
+        "max_ms": 0.06633
+      },
+      "gpu": {
+        "count": 264,
+        "p50_ms": 6.877952,
+        "p95_ms": 8.248288,
+        "p99_ms": 8.854048,
+        "max_ms": 9.1776
+      },
+      "over_budget": 122,
+      "missed_intervals": 0,
+      "missed_ratio": 0.0
+    },
+    "navigation": {
+      "1000": {
+        "first_ms": 5,
+        "ready_ms": 11,
+        "swap": {
+          "count": 0
+        },
+        "sync": {
+          "count": 2,
+          "p50_ms": 0.095139,
+          "p95_ms": 0.730953,
+          "p99_ms": 0.730953,
+          "max_ms": 0.730953
+        },
+        "render_cpu": {
+          "count": 1,
+          "p50_ms": 0.105879,
+          "p95_ms": 0.105879,
+          "p99_ms": 0.105879,
+          "max_ms": 0.105879
+        },
+        "gpu": {
+          "count": 0
+        },
+        "over_budget": 0,
+        "missed_intervals": 0,
+        "missed_ratio": null
+      },
+      "10000": {
+        "first_ms": 44,
+        "ready_ms": 63,
+        "swap": {
+          "count": 2,
+          "p50_ms": 9.30254,
+          "p95_ms": 53.902142,
+          "p99_ms": 53.902142,
+          "max_ms": 53.902142
+        },
+        "sync": {
+          "count": 4,
+          "p50_ms": 0.03602,
+          "p95_ms": 0.578074,
+          "p99_ms": 0.578074,
+          "max_ms": 0.578074
+        },
+        "render_cpu": {
+          "count": 4,
+          "p50_ms": 0.055009,
+          "p95_ms": 0.183648,
+          "p99_ms": 0.183648,
+          "max_ms": 0.183648
+        },
+        "gpu": {
+          "count": 2,
+          "p50_ms": 9.122912,
+          "p95_ms": 53.697248,
+          "p99_ms": 53.697248,
+          "max_ms": 53.697248
+        },
+        "over_budget": 2,
+        "missed_intervals": 1,
+        "missed_ratio": 0.5
+      },
+      "100000": {
+        "first_ms": 421,
+        "ready_ms": 535,
+        "swap": {
+          "count": 4,
+          "p50_ms": 7.29879,
+          "p95_ms": 436.22041,
+          "p99_ms": 436.22041,
+          "max_ms": 436.22041
+        },
+        "sync": {
+          "count": 5,
+          "p50_ms": 0.108799,
+          "p95_ms": 0.647153,
+          "p99_ms": 0.647153,
+          "max_ms": 0.647153
+        },
+        "render_cpu": {
+          "count": 5,
+          "p50_ms": 0.072919,
+          "p95_ms": 0.205178,
+          "p99_ms": 0.205178,
+          "max_ms": 0.205178
+        },
+        "gpu": {
+          "count": 3,
+          "p50_ms": 105.408672,
+          "p95_ms": 435.983552,
+          "p99_ms": 435.983552,
+          "max_ms": 435.983552
+        },
+        "over_budget": 3,
+        "missed_intervals": 2,
+        "missed_ratio": 0.5
+      }
+    },
+    "scroll": {
+      "swap": {
+        "count": 189,
+        "p50_ms": 6.568837,
+        "p95_ms": 12.244763,
+        "p99_ms": 13.862917,
+        "max_ms": 13.930957
+      },
+      "sync": {
+        "count": 190,
+        "p50_ms": 0.406016,
+        "p95_ms": 0.595825,
+        "p99_ms": 0.645964,
+        "max_ms": 0.718513
+      },
+      "render_cpu": {
+        "count": 190,
+        "p50_ms": 0.153128,
+        "p95_ms": 0.210268,
+        "p99_ms": 0.229698,
+        "max_ms": 0.238498
+      },
+      "gpu": {
+        "count": 188,
+        "p50_ms": 6.550912,
+        "p95_ms": 12.127872,
+        "p99_ms": 13.89312,
+        "max_ms": 13.924352
+      },
+      "over_budget": 74,
+      "missed_intervals": 45,
+      "missed_ratio": 0.23809523809523808,
+      "graphics_api": 3
+    },
+    "resize": {
+      "swap": {
+        "count": 141,
+        "p50_ms": 6.790675,
+        "p95_ms": 11.004724,
+        "p99_ms": 16.823599,
+        "max_ms": 24.901081
+      },
+      "sync": {
+        "count": 142,
+        "p50_ms": 0.001319,
+        "p95_ms": 0.100779,
+        "p99_ms": 0.132049,
+        "max_ms": 0.152049
+      },
+      "render_cpu": {
+        "count": 142,
+        "p50_ms": 0.03836,
+        "p95_ms": 1.500986,
+        "p99_ms": 1.960011,
+        "max_ms": 5.15745
+      },
+      "gpu": {
+        "count": 140,
+        "p50_ms": 7.000992,
+        "p95_ms": 13.370336,
+        "p99_ms": 14.78624,
+        "max_ms": 24.216352
+      },
+      "over_budget": 66,
+      "missed_intervals": 8,
+      "missed_ratio": 0.05673758865248227,
+      "graphics_api": 3
+    },
+    "recovered_memory": {
+      "process_kib": {
+        "Rss": 166344,
+        "Pss": 66590,
+        "Pss_Anon": 35964,
+        "Pss_File": 30615,
+        "Threads": 8
+      },
+      "mapping_pss_kib": {
+        "anonymous_other": 14580,
+        "other_files": 9925,
+        "orbit_files": 268,
+        "heap": 8908,
+        "graphics_libraries": 19813,
+        "qt": 12924
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "control_size": "1280 1412",
+    "control_memory": {
+      "process_kib": {
+        "Rss": 128340,
+        "Pss": 44194,
+        "Pss_Anon": 21544,
+        "Pss_File": 22639,
+        "Threads": 6
+      },
+      "mapping_pss_kib": {
+        "anonymous_other": 7532,
+        "other_files": 7958,
+        "orbit_files": 36,
+        "heap": 2968,
+        "graphics_libraries": 17826,
+        "qt": 7720
+      },
+      "gpu_process_memory": "32 MiB"
+    },
+    "control_pace": {
+      "swap": {
+        "count": 280,
+        "p50_ms": 6.921654,
+        "p95_ms": 7.770396,
+        "p99_ms": 8.320141,
+        "max_ms": 8.485149
+      },
+      "sync": {
+        "count": 281,
+        "p50_ms": 0.0005,
+        "p95_ms": 0.00107,
+        "p99_ms": 0.00135,
+        "max_ms": 0.0021
+      },
+      "render_cpu": {
+        "count": 281,
+        "p50_ms": 0.018529,
+        "p95_ms": 0.03299,
+        "p99_ms": 0.04583,
+        "max_ms": 1.854072
+      },
+      "gpu": {
+        "count": 279,
+        "p50_ms": 6.923872,
+        "p95_ms": 7.76048,
+        "p99_ms": 8.256736,
+        "max_ms": 8.331008
+      },
+      "over_budget": 131,
+      "missed_intervals": 0,
+      "missed_ratio": 0.0
+    },
+    "control_renderer": "CONTROL_GPU NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "control_output": {
+      "output": "DP-1",
+      "width": 2560,
+      "height": 1440,
+      "refresh_millihz": 144000
+    },
+    "control_matched": true,
+    "control_sizes_tried": [
+      "1280 1412"
+    ]
+  },
+  {
+    "run": 2,
+    "renderer": "NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "orbit_size": [
+      1280,
+      1412
+    ],
+    "orbit_memory": {
+      "process_kib": {
+        "Rss": 161484,
+        "Pss": 61868,
+        "Pss_Anon": 33140,
+        "Pss_File": 28717,
+        "Threads": 7
+      },
+      "mapping_pss_kib": {
+        "other_files": 9783,
+        "anonymous_other": 13128,
+        "orbit_files": 268,
+        "heap": 7732,
+        "qt": 12897,
+        "graphics_libraries": 17890
+      },
+      "gpu_process_memory": "36 MiB"
+    },
+    "orbit_output": {
+      "output": "DP-1",
+      "width": 2560,
+      "height": 1440,
+      "refresh_millihz": 144000
+    },
+    "idle": {
+      "swap": {
+        "count": 0
+      },
+      "sync": {
+        "count": 0
+      },
+      "render_cpu": {
+        "count": 0
+      },
+      "gpu": {
+        "count": 0
+      },
+      "over_budget": 0,
+      "missed_intervals": 0,
+      "missed_ratio": null
+    },
+    "orbit_pace": {
+      "swap": {
+        "count": 282,
+        "p50_ms": 6.951224,
+        "p95_ms": 7.420509,
+        "p99_ms": 8.296491,
+        "max_ms": 8.645147
+      },
+      "sync": {
+        "count": 283,
+        "p50_ms": 0.00054,
+        "p95_ms": 0.00094,
+        "p99_ms": 0.00125,
+        "max_ms": 0.00136
+      },
+      "render_cpu": {
+        "count": 283,
+        "p50_ms": 0.03092,
+        "p95_ms": 0.05469,
+        "p99_ms": 0.066519,
+        "max_ms": 0.091309
+      },
+      "gpu": {
+        "count": 281,
+        "p50_ms": 6.946528,
+        "p95_ms": 7.37424,
+        "p99_ms": 7.473568,
+        "max_ms": 8.485184
+      },
+      "over_budget": 143,
+      "missed_intervals": 0,
+      "missed_ratio": 0.0
+    },
+    "navigation": {
+      "1000": {
+        "first_ms": 4,
+        "ready_ms": 17,
+        "swap": {
+          "count": 2,
+          "p50_ms": 4.572496,
+          "p95_ms": 13.52854,
+          "p99_ms": 13.52854,
+          "max_ms": 13.52854
+        },
+        "sync": {
+          "count": 3,
+          "p50_ms": 0.415226,
+          "p95_ms": 0.764082,
+          "p99_ms": 0.764082,
+          "max_ms": 0.764082
+        },
+        "render_cpu": {
+          "count": 3,
+          "p50_ms": 0.180939,
+          "p95_ms": 0.824672,
+          "p99_ms": 0.824672,
+          "max_ms": 0.824672
+        },
+        "gpu": {
+          "count": 1,
+          "p50_ms": 11.762528,
+          "p95_ms": 11.762528,
+          "p99_ms": 11.762528,
+          "max_ms": 11.762528
+        },
+        "over_budget": 1,
+        "missed_intervals": 1,
+        "missed_ratio": 0.5
+      },
+      "10000": {
+        "first_ms": 44,
+        "ready_ms": 60,
+        "swap": {
+          "count": 2,
+          "p50_ms": 8.964944,
+          "p95_ms": 52.925923,
+          "p99_ms": 52.925923,
+          "max_ms": 52.925923
+        },
+        "sync": {
+          "count": 4,
+          "p50_ms": 0.03496,
+          "p95_ms": 0.481655,
+          "p99_ms": 0.481655,
+          "max_ms": 0.481655
+        },
+        "render_cpu": {
+          "count": 4,
+          "p50_ms": 0.056069,
+          "p95_ms": 0.134549,
+          "p99_ms": 0.134549,
+          "max_ms": 0.134549
+        },
+        "gpu": {
+          "count": 2,
+          "p50_ms": 8.838752,
+          "p95_ms": 52.728704,
+          "p99_ms": 52.728704,
+          "max_ms": 52.728704
+        },
+        "over_budget": 2,
+        "missed_intervals": 1,
+        "missed_ratio": 0.5
+      },
+      "100000": {
+        "first_ms": 407,
+        "ready_ms": 520,
+        "swap": {
+          "count": 4,
+          "p50_ms": 6.908523,
+          "p95_ms": 422.444881,
+          "p99_ms": 422.444881,
+          "max_ms": 422.444881
+        },
+        "sync": {
+          "count": 5,
+          "p50_ms": 0.090369,
+          "p95_ms": 0.708713,
+          "p99_ms": 0.708713,
+          "max_ms": 0.708713
+        },
+        "render_cpu": {
+          "count": 5,
+          "p50_ms": 0.06478,
+          "p95_ms": 0.187188,
+          "p99_ms": 0.187188,
+          "max_ms": 0.187188
+        },
+        "gpu": {
+          "count": 3,
+          "p50_ms": 103.085408,
+          "p95_ms": 422.16688,
+          "p99_ms": 422.16688,
+          "max_ms": 422.16688
+        },
+        "over_budget": 2,
+        "missed_intervals": 2,
+        "missed_ratio": 0.5
+      }
+    },
+    "scroll": {
+      "swap": {
+        "count": 176,
+        "p50_ms": 6.26998,
+        "p95_ms": 12.211154,
+        "p99_ms": 13.811807,
+        "max_ms": 14.59221
+      },
+      "sync": {
+        "count": 178,
+        "p50_ms": 0.377356,
+        "p95_ms": 0.553735,
+        "p99_ms": 0.634804,
+        "max_ms": 0.658053
+      },
+      "render_cpu": {
+        "count": 177,
+        "p50_ms": 0.157538,
+        "p95_ms": 0.210138,
+        "p99_ms": 0.253148,
+        "max_ms": 1.889572
+      },
+      "gpu": {
+        "count": 176,
+        "p50_ms": 6.18928,
+        "p95_ms": 11.976736,
+        "p99_ms": 13.584928,
+        "max_ms": 14.548192
+      },
+      "over_budget": 64,
+      "missed_intervals": 48,
+      "missed_ratio": 0.2727272727272727,
+      "graphics_api": 3
+    },
+    "resize": {
+      "swap": {
+        "count": 138,
+        "p50_ms": 6.893564,
+        "p95_ms": 11.657989,
+        "p99_ms": 15.203675,
+        "max_ms": 21.170487
+      },
+      "sync": {
+        "count": 139,
+        "p50_ms": 0.00104,
+        "p95_ms": 0.088319,
+        "p99_ms": 0.116889,
+        "max_ms": 0.173168
+      },
+      "render_cpu": {
+        "count": 139,
+        "p50_ms": 0.04047,
+        "p95_ms": 1.607194,
+        "p99_ms": 1.785493,
+        "max_ms": 2.05904
+      },
+      "gpu": {
+        "count": 137,
+        "p50_ms": 6.820704,
+        "p95_ms": 13.764896,
+        "p99_ms": 14.39872,
+        "max_ms": 20.942048
+      },
+      "over_budget": 66,
+      "missed_intervals": 10,
+      "missed_ratio": 0.07246376811594203,
+      "graphics_api": 3
+    },
+    "recovered_memory": {
+      "process_kib": {
+        "Rss": 169920,
+        "Pss": 70233,
+        "Pss_Anon": 39588,
+        "Pss_File": 30634,
+        "Threads": 8
+      },
+      "mapping_pss_kib": {
+        "other_files": 10061,
+        "anonymous_other": 15088,
+        "orbit_files": 268,
+        "heap": 11948,
+        "graphics_libraries": 19800,
+        "qt": 12897
+      },
+      "gpu_process_memory": "22 MiB"
+    },
+    "control_size": "1280 1412",
+    "control_memory": {
+      "process_kib": {
+        "Rss": 128188,
+        "Pss": 44147,
+        "Pss_Anon": 21544,
+        "Pss_File": 22592,
+        "Threads": 6
+      },
+      "mapping_pss_kib": {
+        "other_files": 7950,
+        "anonymous_other": 7532,
+        "orbit_files": 36,
+        "heap": 2968,
+        "graphics_libraries": 17820,
+        "qt": 7690
+      },
+      "gpu_process_memory": "32 MiB"
+    },
+    "control_pace": {
+      "swap": {
+        "count": 287,
+        "p50_ms": 6.923914,
+        "p95_ms": 8.471669,
+        "p99_ms": 8.962125,
+        "max_ms": 9.35532
+      },
+      "sync": {
+        "count": 288,
+        "p50_ms": 0.00059,
+        "p95_ms": 0.000969,
+        "p99_ms": 0.00133,
+        "max_ms": 0.00149
+      },
+      "render_cpu": {
+        "count": 288,
+        "p50_ms": 0.02421,
+        "p95_ms": 0.03415,
+        "p99_ms": 0.05362,
+        "max_ms": 0.064349
+      },
+      "gpu": {
+        "count": 286,
+        "p50_ms": 6.93024,
+        "p95_ms": 8.4704,
+        "p99_ms": 8.928864,
+        "max_ms": 9.376928
+      },
+      "over_budget": 138,
+      "missed_intervals": 0,
+      "missed_ratio": 0.0
+    },
+    "control_renderer": "CONTROL_GPU NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "control_output": {
+      "output": "DP-1",
+      "width": 2560,
+      "height": 1440,
+      "refresh_millihz": 144000
+    },
+    "control_matched": true,
+    "control_sizes_tried": [
+      "1280 1412",
+      "1280 1412",
+      "1280 1412",
+      "1280 1412"
+    ]
+  },
+  {
+    "run": 3,
+    "renderer": "NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "orbit_size": [
+      1280,
+      1412
+    ],
+    "orbit_memory": {
+      "process_kib": {
+        "Rss": 161200,
+        "Pss": 61459,
+        "Pss_Anon": 32728,
+        "Pss_File": 28720,
+        "Threads": 7
+      },
+      "mapping_pss_kib": {
+        "other_files": 9768,
+        "anonymous_other": 12712,
+        "orbit_files": 268,
+        "heap": 7728,
+        "graphics_libraries": 17894,
+        "qt": 12917
+      },
+      "gpu_process_memory": "36 MiB"
+    },
+    "orbit_output": {
+      "output": "DP-1",
+      "width": 2560,
+      "height": 1440,
+      "refresh_millihz": 144000
+    },
+    "idle": {
+      "swap": {
+        "count": 0
+      },
+      "sync": {
+        "count": 0
+      },
+      "render_cpu": {
+        "count": 0
+      },
+      "gpu": {
+        "count": 0
+      },
+      "over_budget": 0,
+      "missed_intervals": 0,
+      "missed_ratio": null
+    },
+    "orbit_pace": {
+      "swap": {
+        "count": 252,
+        "p50_ms": 7.563888,
+        "p95_ms": 9.341271,
+        "p99_ms": 9.995065,
+        "max_ms": 100.319592
+      },
+      "sync": {
+        "count": 253,
+        "p50_ms": 0.00062,
+        "p95_ms": 0.0011,
+        "p99_ms": 0.01233,
+        "max_ms": 0.01998
+      },
+      "render_cpu": {
+        "count": 253,
+        "p50_ms": 0.038049,
+        "p95_ms": 0.060459,
+        "p99_ms": 0.079339,
+        "max_ms": 0.109669
+      },
+      "gpu": {
+        "count": 251,
+        "p50_ms": 6.699616,
+        "p95_ms": 9.275904,
+        "p99_ms": 9.65424,
+        "max_ms": 9.84384
+      },
+      "over_budget": 128,
+      "missed_intervals": 2,
+      "missed_ratio": 0.007936507936507936
+    },
+    "navigation": {
+      "1000": {
+        "first_ms": 6,
+        "ready_ms": 12,
+        "swap": {
+          "count": 0
+        },
+        "sync": {
+          "count": 0
+        },
+        "render_cpu": {
+          "count": 0
+        },
+        "gpu": {
+          "count": 0
+        },
+        "over_budget": 0,
+        "missed_intervals": 0,
+        "missed_ratio": null
+      },
+      "10000": {
+        "first_ms": 43,
+        "ready_ms": 57,
+        "swap": {
+          "count": 0
+        },
+        "sync": {
+          "count": 0
+        },
+        "render_cpu": {
+          "count": 0
+        },
+        "gpu": {
+          "count": 0
+        },
+        "over_budget": 0,
+        "missed_intervals": 0,
+        "missed_ratio": null
+      },
+      "100000": {
+        "first_ms": 417,
+        "ready_ms": 531,
+        "swap": {
+          "count": 0
+        },
+        "sync": {
+          "count": 0
+        },
+        "render_cpu": {
+          "count": 0
+        },
+        "gpu": {
+          "count": 0
+        },
+        "over_budget": 0,
+        "missed_intervals": 0,
+        "missed_ratio": null
+      }
+    },
+    "scroll": {
+      "swap": {
+        "count": 189,
+        "p50_ms": 6.409789,
+        "p95_ms": 12.553541,
+        "p99_ms": 13.297533,
+        "max_ms": 13.454041
+      },
+      "sync": {
+        "count": 190,
+        "p50_ms": 0.380956,
+        "p95_ms": 0.575145,
+        "p99_ms": 0.666154,
+        "max_ms": 0.831792
+      },
+      "render_cpu": {
+        "count": 189,
+        "p50_ms": 0.151298,
+        "p95_ms": 0.203408,
+        "p99_ms": 0.243547,
+        "max_ms": 0.248358
+      },
+      "gpu": {
+        "count": 188,
+        "p50_ms": 6.274656,
+        "p95_ms": 12.754368,
+        "p99_ms": 14.619904,
+        "max_ms": 15.271232
+      },
+      "over_budget": 72,
+      "missed_intervals": 41,
+      "missed_ratio": 0.21693121693121692,
+      "graphics_api": 3
+    },
+    "resize": {
+      "swap": {
+        "count": 56,
+        "p50_ms": 6.888264,
+        "p95_ms": 101.140315,
+        "p99_ms": 102.524022,
+        "max_ms": 102.524022
+      },
+      "sync": {
+        "count": 57,
+        "p50_ms": 0.00122,
+        "p95_ms": 0.114619,
+        "p99_ms": 0.222808,
+        "max_ms": 0.222808
+      },
+      "render_cpu": {
+        "count": 57,
+        "p50_ms": 0.03874,
+        "p95_ms": 1.250269,
+        "p99_ms": 1.606945,
+        "max_ms": 1.606945
+      },
+      "gpu": {
+        "count": 55,
+        "p50_ms": 6.871808,
+        "p95_ms": 26.629376,
+        "p99_ms": 101.872224,
+        "max_ms": 101.872224
+      },
+      "over_budget": 27,
+      "missed_intervals": 9,
+      "missed_ratio": 0.16071428571428573,
+      "graphics_api": 3
+    },
+    "recovered_memory": {
+      "process_kib": {
+        "Rss": 165204,
+        "Pss": 65392,
+        "Pss_Anon": 34744,
+        "Pss_File": 30637,
+        "Threads": 8
+      },
+      "mapping_pss_kib": {
+        "other_files": 9954,
+        "anonymous_other": 13504,
+        "orbit_files": 268,
+        "heap": 8772,
+        "graphics_libraries": 19804,
+        "qt": 12917
+      },
+      "gpu_process_memory": "18 MiB"
+    },
+    "control_size": "1280 1412",
+    "control_memory": {
+      "process_kib": {
+        "Rss": 128332,
+        "Pss": 44191,
+        "Pss_Anon": 21536,
+        "Pss_File": 22644,
+        "Threads": 6
+      },
+      "mapping_pss_kib": {
+        "anonymous_other": 7524,
+        "other_files": 7974,
+        "orbit_files": 36,
+        "heap": 2968,
+        "graphics_libraries": 17823,
+        "qt": 7716
+      },
+      "gpu_process_memory": "32 MiB"
+    },
+    "control_pace": {
+      "swap": {
+        "count": 2,
+        "p50_ms": 220.886708,
+        "p95_ms": 995.361279,
+        "p99_ms": 995.361279,
+        "max_ms": 995.361279
+      },
+      "sync": {
+        "count": 3,
+        "p50_ms": 0.00132,
+        "p95_ms": 0.0014,
+        "p99_ms": 0.0014,
+        "max_ms": 0.0014
+      },
+      "render_cpu": {
+        "count": 3,
+        "p50_ms": 0.038689,
+        "p95_ms": 0.05432,
+        "p99_ms": 0.05432,
+        "max_ms": 0.05432
+      },
+      "gpu": {
+        "count": 1,
+        "p50_ms": 221.015904,
+        "p95_ms": 221.015904,
+        "p99_ms": 221.015904,
+        "max_ms": 221.015904
+      },
+      "over_budget": 2,
+      "missed_intervals": 2,
+      "missed_ratio": 1.0
+    },
+    "control_renderer": "CONTROL_GPU NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+    "control_output": {
+      "output": "DP-1",
+      "width": 2560,
+      "height": 1440,
+      "refresh_millihz": 144000
+    },
+    "control_matched": true,
+    "control_sizes_tried": [
+      "1280 1412",
+      "1280 1412",
+      "1280 1412",
+      "1280 1412",
+      "1280 1412"
+    ]
+  }
+]

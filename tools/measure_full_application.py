@@ -72,6 +72,7 @@ class Probe:
         self.events: list[dict] = []
         self.traces: list[str] = []
         self.timings: dict[str, list[float]] = {}
+        self.stages: dict[str, dict] = {}
         self.renderer = ""
         self.sanitizer_reports: list[str] = []
         self.cursor = 0
@@ -113,6 +114,10 @@ class Probe:
                 continue
             if line.startswith(b"ORBIT_GPU "):
                 self.renderer = line[len(b"ORBIT_GPU "):].decode(errors="replace")
+                continue
+            if line.startswith(b"ORBIT_STAGES "):
+                stages = json.loads(line[len(b"ORBIT_STAGES "):])
+                self.stages[stages["operation"]] = stages
                 continue
             if line.startswith(b"ORBIT_TIMING "):
                 timing = json.loads(line[len(b"ORBIT_TIMING "):])

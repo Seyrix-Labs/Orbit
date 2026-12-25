@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the Release application on the authorized, current Wayland session."""
+"""Measure the Release application on a private headless Weston socket."""
 import argparse
 import json
 import os
@@ -9,7 +9,7 @@ import subprocess
 import time
 
 from tools.measure_full_application import Probe, cpu_ticks, memory_snapshot
-from tools.measure_performance import launch
+from tools.measure_performance import launch, require_private_wayland
 
 
 def check_campaign():
@@ -57,8 +57,7 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     check_campaign()
-    if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not os.environ.get("WAYLAND_DISPLAY"):
-        raise RuntimeError("a live Wayland session is required")
+    require_private_wayland(os.environ)
     exe = args.executable.resolve()
     fixtures = {n: args.fixtures.resolve() / f"n{n}" for n in (0, 1, 1000, 10000, 100000)}
     for count, path in fixtures.items():

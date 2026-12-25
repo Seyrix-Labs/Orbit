@@ -717,3 +717,36 @@ python3 tools/thermal_guard.py -- dbus-run-session -- \
 Create the private runtime directory with mode 0700 first. For software omit `--backend vulkan` and use the original prefix and executable. The standalone `orbit_quick_lifecycle_control` takes `software`, `vulkan-basic` or `vulkan` and optionally `draw`. Run it against the private compositor with `QT_QPA_PLATFORM=wayland`, `QSG_RHI_BACKEND=vulkan` and `QSG_RENDER_LOOP=basic|threaded` for Vulkan. For software set `QT_QUICK_BACKEND=software` and `QSG_RENDER_LOOP=basic`. Set `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` to the private compositor socket and directory.
 
 All 15 sanitizer controls passed for each prefix. Filesystem and smoke CTest passed in both configurations, and the validation-tool unit tests passed. Raw outputs are retained in the ignored `build/phase0275/` tree. No Phase 0.2.8 work was started.
+
+## Phase 0.2.8.1 — Physical GPU isolation
+
+**Status: BLOCKED for final acceptance.** Host testing stopped after a focus-policy violation. No product optimization was justified or applied. The mandatory host isolation policy now governs further work.
+
+The retained [measurements](evidence/phase-0.2.8.1/physical.json) are diagnostic. Release, RTX 5070 Ti, NVIDIA 620.85.02, Qt threaded OpenGL, Niri DP-1 at 2560×1440 and 144.000 Hz. Both windows reported 1280×1412. The third control produced only two intervals and is excluded from pacing comparison.
+
+| Run | Orbit PSS KiB | Control PSS KiB | Orbit GPU MiB | Control GPU MiB |
+|---|---:|---:|---:|---:|
+| 1 | 61609 | 44194 | 36 MiB | 32 MiB |
+| 2 | 61868 | 44147 | 36 MiB | 32 MiB |
+| 3 | 61459 | 44191 | 36 MiB | 32 MiB |
+
+GPU memory is reported separately by NVIDIA. Orbit mapping groups were approximately 17.5 MiB graphics libraries, 12.6 MiB Qt, 12.4–12.8 MiB other anonymous, 7.5 MiB heap, 9.5 MiB other files and 0.26 MiB repository files. The control used approximately 17.4 MiB graphics libraries, 7.5 MiB Qt, 7.4 MiB other anonymous and 2.9 MiB heap. These groups do not identify individual heap allocations. No separate shared-buffer mapping was identified.
+
+The minimal accelerated window already exceeded 40 MiB. Orbit adds Qt/QML initialization and heap residency. The data do not establish an achievable 40 MiB budget with the current stack and functionality. No specific avoidable allocation was demonstrated.
+
+Swap timings in ms use nearest-rank percentiles. Entries give count and p50 / p95 / p99 / maximum. Exact values and CPU/GPU stage distributions are in the JSON.
+
+| Workload | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| control_pace | 280, 6.922 / 7.770 / 8.320 / 8.485 | 287, 6.924 / 8.472 / 8.962 / 9.355 | Excluded |
+| orbit_pace | 265, 6.904 / 8.495 / 8.861 / 9.221 | 282, 6.951 / 7.421 / 8.296 / 8.645 | 252, 7.564 / 9.341 / 9.995 / 100.320 |
+| scroll | 189, 6.569 / 12.245 / 13.863 / 13.931 | 176, 6.270 / 12.211 / 13.812 / 14.592 | 189, 6.410 / 12.554 / 13.298 / 13.454 |
+| resize | 141, 6.791 / 11.005 / 16.824 / 24.901 | 138, 6.894 / 11.658 / 15.204 / 21.170 | 56, 6.888 / 101.140 / 102.524 / 102.524 |
+
+Missed intervals exceed 1.5 × 6.944 ms, allowing small callback jitter. Orbit pace misses were 0/265, 0/282 and 2/252. Scroll misses were 45/189, 48/176 and 41/189. Resize misses were 8/141, 10/138 and 9/56. The two valid controls had zero misses. The p95 gate remains 6.944 ms and was missed by both control and Orbit. Idle produced zero frames during three seconds per run.
+
+Qt synchronization and CPU render callback durations are recorded separately. OpenGL elapsed queries span rendering through the swap callback and can include GPU idle or swap waiting. They cannot isolate GPU execution. The compositor mode confirms configured output refresh, while Qt callbacks do not measure physical scanout latency. Similar control pacing points to shared presentation scheduling as a contributor without establishing a unique root cause. Large-directory ready times and stage distributions are retained in the JSON.
+
+The benchmark used Niri focus-window repeatedly before Orbit workloads and control runs. Those calls explicitly changed host focus. Launching visible windows and resizing test windows also affected the live compositor layout. Read-only Niri queries recorded output and window information. No desktop restoration was attempted. Focus calls were removed and validation launchers now require a repository-local headless Weston socket. Physical-display validation remains blocked pending specific authorization under the isolation policy. No host desktop tests were run after the policy change.
+
+Release CTest passed 3/3 before the policy change. Python checks passed after the tooling correction. The thermal guard peaked at 48.250°C on the final physical run. No driver or compositor settings were changed.

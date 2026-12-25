@@ -5,12 +5,33 @@ import argparse
 import os
 from pathlib import Path
 import select
+import socket
+import struct
 import subprocess
 import time
 
 
+def require_private_wayland(environment):
+    """Accept only a repository-local socket served by headless Weston."""
+    display = environment.get("WAYLAND_DISPLAY", "")
+    runtime = environment.get("XDG_RUNTIME_DIR", "")
+    if not display or not runtime:
+        raise RuntimeError("private headless Weston socket required")
+    path = (Path(runtime) / display).resolve()
+    root = Path(__file__).resolve().parents[1]
+    if not path.is_relative_to(root):
+        raise RuntimeError("host desktop access is prohibited")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.connect(str(path))
+        pid, uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    if uid != os.getuid() or not command or Path(os.fsdecode(command[0])).name != "weston" or b"--backend=headless" not in command:
+        raise RuntimeError("socket must belong to a private headless Weston")
+
 def launch(executable: str, platform: str) -> tuple[float, subprocess.Popen[str]]:
     environment = os.environ.copy()
+    if platform == "wayland":
+        require_private_wayland(environment)
     environment["QT_QPA_PLATFORM"] = platform
     started = time.perf_counter()
     process = subprocess.Popen([executable], env=environment, stdout=subprocess.DEVNULL,
