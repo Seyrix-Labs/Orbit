@@ -6,10 +6,13 @@ Orbit is an independent native file manager for Seyrix-Linux. This repository co
 
 Requirements: C++23 compiler, CMake 3.24+, Ninja, and Qt 6.5+ with Quick, Quick Controls, and Test.
 
-`python3 dev.py` validates the environment, configures and builds the Debug tree,
-runs CTest, then launches Orbit. Use `python3 dev.py check`, `build`, `test`,
-`run`, or `clean` to run one step. The underlying CMake and Ninja files remain
-available for release and specialized builds.
+`python3 dev.py --display-target offscreen` validates the environment, configures
+and builds the Debug tree, runs CTest, then launches Orbit offscreen. For an
+authorized private Wayland session, pass
+`--display-target wayland:/absolute/path/to/socket`. Launching without a target
+is rejected. Use `python3 dev.py check`, `build`, `test`, or `clean` to run one
+step; `clean` removes only `build/debug`. The underlying CMake and Ninja files
+remain available for release and specialized builds.
 
 Run with `./build/release/orbit`. The initial filesystem model only reads the selected directory.
 
